@@ -1,6 +1,8 @@
 # Made from your copy of the game, or your own models: never commit these
 out/
 cache/
+temp/
+_MEI*/
 library/
 work/
 *.sz

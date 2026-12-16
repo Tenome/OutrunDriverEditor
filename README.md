@@ -24,7 +24,7 @@ No game files are included here. Everything is read from your own installation.
 
 1. Download `DriverStudio.exe` from
    [Releases](https://github.com/Tenome/OutrunDriverEditor/releases) and put it in a folder of
-   its own. It keeps your models and settings next to itself.
+   its own. It keeps your models, settings and temporary files next to itself.
 2. Run it. The exe is not signed, so Windows may warn you the first time.
 3. At the top of the window, set the **game folder** (the one containing `OR2006C2C.EXE`) and,
    if it was not found, the **Blender program** (`blender.exe`).

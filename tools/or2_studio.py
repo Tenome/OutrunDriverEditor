@@ -23,6 +23,7 @@ LIBRARY = PROJECT / "library"
 DRIVER_CACHE = PROJECT / "cache"
 SETTINGS_FILE = PROJECT / "studio_settings.json"
 LOG_FILE = PROJECT / "studio.log"
+TEMP = PROJECT / "temp"     # keeps temporary files off the system drive, which may be full
 
 
 @dataclass(frozen=True)
@@ -76,7 +77,9 @@ def run_blender(settings, script, arguments, blend_file=None):
                "--python-exit-code", "1", "--python", str(TOOLS / script), "--",
                *map(str, arguments)]
     stop_sharing_exe_libraries()
+    TEMP.mkdir(exist_ok=True)
     result = subprocess.run(command, capture_output=True, text=True, errors="replace",
+                            env={**os.environ, "TEMP": str(TEMP), "TMP": str(TEMP)},
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     output = result.stdout + result.stderr
     with LOG_FILE.open("a", encoding="utf-8") as log:
