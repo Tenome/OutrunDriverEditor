@@ -1,0 +1,205 @@
+"""What the Driver Studio window does: keeps a library of your models and builds
+them for the game's six drivers. Blender does the model work in the background."""
+
+import ctypes
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import game_install
+
+IS_EXE = getattr(sys, "frozen", False)
+# The exe unpacks the Blender scripts to a temporary folder, but keeps your files beside itself
+TOOLS = Path(sys._MEIPASS) / "tools" if IS_EXE else Path(__file__).parent
+PROJECT = Path(sys.executable).parent if IS_EXE else TOOLS.parent
+LIBRARY = PROJECT / "library"
+DRIVER_CACHE = PROJECT / "cache"
+SETTINGS_FILE = PROJECT / "studio_settings.json"
+LOG_FILE = PROJECT / "studio.log"
+
+
+@dataclass(frozen=True)
+class Slot:
+    driver: str     # the part after 'obj_chr_' in the game's file names
+    label: str
+
+
+SLOTS = [
+    Slot("dr_mh00", "Alberto"),
+    Slot("dr_lh00", "Jennifer"),
+    Slot("dr_gh00", "Clarissa"),
+    Slot("dr_s00", "Spare S00 (man)"),
+    Slot("dr_w00", "Spare W00 (man)"),
+    Slot("dr_h00", "Spare H00 (woman)"),
+]
+
+
+class StudioError(Exception):
+    pass
+
+
+def find_blender():
+    """The newest Blender 3 in the usual install place, or nothing."""
+    installs = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Blender Foundation"
+    found = sorted(installs.glob("Blender 3.*/blender.exe"))
+    return str(found[-1]) if found else ""
+
+
+def load_settings():
+    settings = {"game_folder": "", "blender": find_blender()}
+    if SETTINGS_FILE.exists():
+        settings.update(json.loads(SETTINGS_FILE.read_text()))
+    return settings
+
+
+def save_settings(settings):
+    SETTINGS_FILE.write_text(json.dumps(settings, indent=2))
+
+
+def stop_sharing_exe_libraries():
+    """Otherwise Blender, started from the exe, can load the exe's DLLs instead of its own."""
+    if IS_EXE:
+        ctypes.windll.kernel32.SetDllDirectoryW(None)
+
+
+def run_blender(settings, script, arguments, blend_file=None):
+    if not Path(settings["blender"]).is_file():
+        raise StudioError("Set the Blender program (blender.exe) at the top of the window.")
+    command = [settings["blender"], "--background", *([str(blend_file)] if blend_file else []),
+               "--python-exit-code", "1", "--python", str(TOOLS / script), "--",
+               *map(str, arguments)]
+    stop_sharing_exe_libraries()
+    result = subprocess.run(command, capture_output=True, text=True, errors="replace",
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    output = result.stdout + result.stderr
+    with LOG_FILE.open("a", encoding="utf-8") as log:
+        log.write(f"\n=== {script} {' '.join(map(str, arguments))}\n{output}")
+    if result.returncode:
+        errors = [line for line in output.splitlines() if re.match(r"\w*(Error|Exception):", line)]
+        raise StudioError(errors[-1] if errors else f"{script} failed; see {LOG_FILE.name}")
+    return output
+
+
+class Character:
+    """One model in the library, with its line-up settings."""
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.name = self.folder.name
+        self.model = self.folder / "model.blend"
+        self.lineup_file = self.folder / "lineup.json"
+        self.preview = self.folder / "preview.png"
+
+    def lineup(self):
+        return json.loads(self.lineup_file.read_text()) if self.lineup_file.exists() else {}
+
+    def save_lineup(self, values):
+        self.lineup_file.write_text(json.dumps(values, indent=2))
+
+    def build_path(self, slot):
+        return self.folder / "builds" / f"{slot.driver}.sz"
+
+
+def characters():
+    if not LIBRARY.exists():
+        return []
+    return [Character(folder) for folder in sorted(LIBRARY.iterdir()) if (folder / "model.blend").exists()]
+
+
+def add_character(settings, model_path):
+    stem = re.sub(r"[^\w \-]", "_", Path(model_path).stem).strip() or "model"
+    folder, number = LIBRARY / stem, 2
+    while folder.exists():
+        folder, number = LIBRARY / f"{stem} {number}", number + 1
+    folder.mkdir(parents=True)
+    try:
+        run_blender(settings, "lineup_blender.py", ["add", model_path, folder / "model.blend"])
+    except Exception:
+        shutil.rmtree(folder)
+        raise
+    return Character(folder)
+
+
+def remove_character(character):
+    shutil.rmtree(character.folder)
+
+
+def driver_blend(settings, slot):
+    """The original driver as a .blend, read from the game the first time it is needed."""
+    folder = DRIVER_CACHE / slot.driver
+    blend = folder / f"{slot.driver}.blend"
+    if not blend.exists():
+        game_folder = settings["game_folder"]
+        if not game_folder or not game_install.installed_path(game_folder, slot.driver).exists():
+            raise StudioError("Set the game folder (the one with OR2006C2C.EXE) at the top of the window.")
+        run_blender(settings, "import_driver_blender.py", [settings["game_folder"], slot.driver, folder])
+    return blend
+
+
+def line_up(settings, character, slot, prepared, preview=None):
+    """Returns the settings that were used, including the automatic ones."""
+    character.save_lineup(character.lineup())
+    output = run_blender(settings, "lineup_blender.py",
+                         ["line-up", character.model, character.lineup_file, prepared,
+                          *([preview] if preview else [])],
+                         driver_blend(settings, slot))
+    return json.loads(re.search(r"^LINEUP (.*)$", output, re.MULTILINE).group(1))
+
+
+def render_preview(settings, character, slot):
+    prepared = character.folder / "preview.blend"
+    used = line_up(settings, character, slot, prepared, character.preview)
+    prepared.unlink()
+    return used
+
+
+def check_game_closed():
+    if game_install.game_is_running():
+        raise StudioError("Close the game first.")
+
+
+def build_and_install(settings, character, slot, report=lambda message: None):
+    check_game_closed()
+    work = character.folder / "work"
+    work.mkdir(exist_ok=True)
+    build = character.build_path(slot)
+    build.parent.mkdir(exist_ok=True)
+    report("Lining up the model...")
+    line_up(settings, character, slot, work / "prepared.blend")
+    report("Fitting it to the driver...")
+    run_blender(settings, "fit_model_blender.py", [work / "fitted.blend"], work / "prepared.blend")
+    report("Writing the game file...")
+    run_blender(settings, "export_driver_blender.py", [settings["game_folder"], build],
+                work / "fitted.blend")
+    check_game_closed()
+    game_install.install(settings["game_folder"], slot.driver, build)
+    shutil.rmtree(work)
+
+
+def restore(settings, slot):
+    check_game_closed()
+    game_install.restore(settings["game_folder"], slot.driver)
+
+
+def slot_status(settings, slot):
+    game_folder = settings["game_folder"]
+    if not game_install.installed_path(game_folder, slot.driver).exists():
+        return "game file not found"
+    if game_install.is_original(game_folder, slot.driver):
+        return "Original"
+    installed = game_install.file_hash(game_install.installed_path(game_folder, slot.driver))
+    for character in characters():
+        build = character.build_path(slot)
+        if build.exists() and game_install.file_hash(build) == installed:
+            return character.name
+    return "Modified outside the studio"
+
+
+def open_in_blender(settings, character):
+    stop_sharing_exe_libraries()
+    subprocess.Popen([settings["blender"], str(character.model)])

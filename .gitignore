@@ -1,0 +1,18 @@
+# Made from your copy of the game, or your own models: never commit these
+out/
+cache/
+library/
+work/
+*.sz
+*.blend
+*.blend1
+*.dds
+
+# Local to this PC
+studio_settings.json
+studio.log
+__pycache__/
+
+# Built by build_exe.bat
+build/
+dist/
