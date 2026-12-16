@@ -11,12 +11,14 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import extra_slots
 import game_install
 
 IS_EXE = getattr(sys, "frozen", False)
 # The exe unpacks the Blender scripts to a temporary folder, but keeps your files beside itself
 TOOLS = Path(sys._MEIPASS) / "tools" if IS_EXE else Path(__file__).parent
 PROJECT = Path(sys.executable).parent if IS_EXE else TOOLS.parent
+PLUGIN = TOOLS.parent / "plugin" / "build" / "dsound.dll"
 LIBRARY = PROJECT / "library"
 DRIVER_CACHE = PROJECT / "cache"
 SETTINGS_FILE = PROJECT / "studio_settings.json"
@@ -33,9 +35,9 @@ SLOTS = [
     Slot("dr_mh00", "Alberto"),
     Slot("dr_lh00", "Jennifer"),
     Slot("dr_gh00", "Clarissa"),
-    Slot("dr_s00", "Spare S00 (man)"),
-    Slot("dr_w00", "Spare W00 (man)"),
-    Slot("dr_h00", "Spare H00 (woman)"),
+    Slot("dr_s00", "Sam"),
+    Slot("dr_w00", "Wolf"),
+    Slot("dr_h00", "Holly"),
 ]
 
 
@@ -163,9 +165,8 @@ def check_game_closed():
         raise StudioError("Close the game first.")
 
 
-def build_and_install(settings, character, slot, report=lambda message: None):
-    check_game_closed()
-    work = character.folder / "work"
+def build(settings, character, slot, work, report):
+    """Makes the character's game file for one driver, leaving working files in 'work'."""
     work.mkdir(exist_ok=True)
     build = character.build_path(slot)
     build.parent.mkdir(exist_ok=True)
@@ -176,9 +177,43 @@ def build_and_install(settings, character, slot, report=lambda message: None):
     report("Writing the game file...")
     run_blender(settings, "export_driver_blender.py", [settings["game_folder"], build],
                 work / "fitted.blend")
+    return build
+
+
+def build_and_install(settings, character, slot, report=lambda message: None):
     check_game_closed()
-    game_install.install(settings["game_folder"], slot.driver, build)
+    work = character.folder / "work"
+    built = build(settings, character, slot, work, report)
+    check_game_closed()
+    game_install.install(settings["game_folder"], slot.driver, built)
     shutil.rmtree(work)
+
+
+def menu_name(text):
+    """A name the plugin can use both on the licence screen and for a folder."""
+    return re.sub(r"[^A-Za-z0-9 _\-]", "", text).strip()
+
+
+def add_extra_character(settings, character, slot, name, report=lambda message: None):
+    """Adds the character to the licence menu, using the skeleton of the given driver."""
+    check_game_closed()
+    name = menu_name(name)
+    if not name:
+        raise StudioError("Give the character a name using letters or numbers.")
+    game_folder = settings["game_folder"]
+    work = character.folder / "work"
+    built = build(settings, character, slot, work, report)
+    report("Drawing the licence menu pictures...")
+    run_blender(settings, "portrait_blender.py", [name, work], work / "prepared.blend")
+    check_game_closed()
+    extra_slots.install_plugin(game_folder, PLUGIN)
+    extra_slots.add(game_folder, name, slot.driver, built, work)
+    shutil.rmtree(work)
+
+
+def remove_extra_character(settings, name):
+    check_game_closed()
+    extra_slots.remove(settings["game_folder"], name)
 
 
 def restore(settings, slot):

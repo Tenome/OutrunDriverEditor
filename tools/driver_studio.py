@@ -5,9 +5,10 @@ import sys
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 sys.path.insert(0, str(Path(__file__).parent))
+import extra_slots
 import or2_studio
 
 # setting name, label, lowest, highest, step, value when nothing is chosen
@@ -40,6 +41,7 @@ class DriverStudio:
         self.build_library()
         self.build_preview_and_sliders()
         self.build_slots()
+        self.build_extras()
         self.status = ttk.Label(root, text="Ready.", padding=6)
         self.status.grid(row=2, column=0, columnspan=2, sticky="w")
         self.progress = ttk.Progressbar(root, mode="indeterminate", length=200)
@@ -48,6 +50,7 @@ class DriverStudio:
 
         self.refresh_library()
         self.refresh_slots()
+        self.refresh_extras()
         self.slot_list.selection_set(or2_studio.SLOTS[0].driver)
         self.poll_messages()
 
@@ -104,8 +107,10 @@ class DriverStudio:
         self.button(frame, "Reset to automatic", self.reset_lineup).grid(row=4, column=3, sticky="w")
 
     def build_slots(self):
-        frame = ttk.LabelFrame(self.root, text="Drivers in the game", padding=6)
-        frame.grid(row=1, column=2, sticky="ns", padx=6)
+        self.right_column = ttk.Frame(self.root)
+        self.right_column.grid(row=1, column=2, sticky="ns", padx=6)
+        frame = ttk.LabelFrame(self.right_column, text="Drivers in the game", padding=6)
+        frame.pack(fill="x")
         self.slot_list = ttk.Treeview(frame, columns=("model",), height=6, selectmode="browse")
         self.slot_list.heading("#0", text="Driver")
         self.slot_list.heading("model", text="Now wearing")
@@ -118,9 +123,18 @@ class DriverStudio:
         self.button(frame, "Install model on this driver", self.install).pack(fill="x", pady=(10, 2))
         self.button(frame, "Restore original driver", self.restore).pack(fill="x", pady=2)
         self.button(frame, "Restore all drivers", self.restore_all).pack(fill="x", pady=2)
-        note = ("Spare drivers can be picked on the licence screen when\n"
-                "AllowCharacterSelection is on in OutRun2006Tweaks.")
-        ttk.Label(frame, text=note, justify="left").pack(anchor="w", pady=(10, 0))
+
+    def build_extras(self):
+        frame = ttk.LabelFrame(self.right_column, text="Extra characters", padding=6)
+        frame.pack(fill="x", pady=(6, 0))
+        self.extra_list = tk.Listbox(frame, width=44, height=5, exportselection=False)
+        self.extra_list.pack(fill="x")
+        self.button(frame, "Add model as a new character...", self.add_extra).pack(fill="x", pady=(6, 2))
+        self.button(frame, "Remove character", self.remove_extra).pack(fill="x", pady=2)
+        note = ("A new character borrows the body of the driver selected\n"
+                "above. In the game's driver menu, press down on the\n"
+                "bottom row to reach the new characters.")
+        ttk.Label(frame, text=note, justify="left").pack(anchor="w", pady=(6, 0))
 
     # Selections
 
@@ -167,6 +181,7 @@ class DriverStudio:
             self.settings.update(changed)
             or2_studio.save_settings(self.settings)
             self.refresh_slots()
+            self.refresh_extras()
 
     def change_setting(self, name):
         character = self.selected_character()
@@ -297,6 +312,42 @@ class DriverStudio:
 
         self.run_job("Building...",
                      lambda: or2_studio.build_and_install(settings, character, slot, self.report), installed)
+
+    def refresh_extras(self):
+        self.extra_list.delete(0, "end")
+        for name in extra_slots.names(self.settings["game_folder"]):
+            self.extra_list.insert("end", name)
+
+    def add_extra(self):
+        character, slot = self.selected_character(), self.selected_slot()
+        if not (character and slot):
+            messagebox.showinfo("Driver Studio", "Select a model, and the driver whose body it should use.")
+            return
+        name = simpledialog.askstring("Driver Studio", "Name shown on the licence screen:",
+                                      initialvalue=character.name, parent=self.root)
+        if name is None:
+            return
+        settings = dict(self.settings)
+
+        def added(_):
+            self.refresh_extras()
+            self.status.config(text=f"{name} can now be picked in the game's driver menu.")
+
+        self.run_job("Building...",
+                     lambda: or2_studio.add_extra_character(settings, character, slot, name, self.report), added)
+
+    def remove_extra(self):
+        chosen = self.extra_list.curselection()
+        if not chosen:
+            return
+        name = self.extra_list.get(chosen[0])
+        if not messagebox.askyesno("Driver Studio", f"Remove '{name}' from the game's driver menu?"):
+            return
+        try:
+            or2_studio.remove_extra_character(self.settings, name)
+        except (or2_studio.StudioError, OSError) as error:
+            messagebox.showerror("Driver Studio", str(error))
+        self.refresh_extras()
 
     def restore_slots(self, slots):
         try:

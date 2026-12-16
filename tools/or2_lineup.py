@@ -10,6 +10,8 @@ import numpy
 
 STANDING_HEIGHT_OF_MALE_DRIVER = 1.75
 MALE_HEAD_JOINT_HEIGHT = 1.6
+MALE_SHOULDER_WIDTH = 0.172
+MALE_HAND_REACH = 0.897     # distance of the hand tips from the middle
 SEATED_DRIVER_DEPTH = 0.42      # a seated driver ends this far above the ground
 THIGH_ANGLE_OF_SEATED_DRIVER = 40.0
 HIP_BELOW_WAIST_JOINT = 0.15
@@ -144,6 +146,27 @@ def raise_arms(points, joints, arms_raise):
     return moved, rotations, in_arm
 
 
+def match_shoulder_width(points, joints):
+    """Women's skeletons have narrower shoulders than men's for their height. Narrows the
+    body of a model to suit, shifting each arm inwards less the nearer it is to the hand,
+    so the hands stay put. Men's skeletons change nothing."""
+    size = joints.head_joint / MALE_HEAD_JOINT_HEIGHT
+    shoulder, reach = MALE_SHOULDER_WIDTH * size, MALE_HAND_REACH * size
+    from_middle = numpy.abs(points[:, 0])
+    towards_hand = numpy.clip((from_middle - shoulder) / (reach - shoulder), 0.0, 1.0)
+    inwards = (shoulder - joints.shoulder_width) * numpy.where(
+        from_middle < shoulder, from_middle / shoulder, 1.0 - towards_hand)
+
+    in_arm = sum(arm_shares(points, joints, side, 0.0) for side in (-1, 1))
+    below_neck = 1 - fade(points[:, 2], joints.shoulder_height, joints.shoulder_height + 0.1)
+    above_waist = fade(points[:, 2], joints.waist - 0.1, joints.waist + 0.1)
+    share = numpy.maximum(in_arm, below_neck * above_waist)
+
+    moved = points.copy()
+    moved[:, 0] -= numpy.sign(points[:, 0]) * inwards * share
+    return moved
+
+
 def seat_legs(points, joints, thigh, leg_length, in_arm):
     hip = joints.waist - HIP_BELOW_WAIST_JOINT
     shares = fade(hip - points[:, 2], -0.07, 0.07) * (1 - in_arm)
@@ -166,6 +189,7 @@ def line_up(points, joints, settings):
         thigh = 0.0 if seated else THIGH_ANGLE_OF_SEATED_DRIVER
 
     raised, arm_rotations, in_arm = raise_arms(placed, joints, arms_raise)
-    seated_points, leg_rotations = seat_legs(raised, joints, thigh, settings.leg_length, in_arm)
+    proportioned = match_shoulder_width(raised, joints)
+    seated_points, leg_rotations = seat_legs(proportioned, joints, thigh, settings.leg_length, in_arm)
     used = asdict(settings) | {"arms_raise": arms_raise, "thigh": thigh}
     return seated_points, leg_rotations @ arm_rotations, used

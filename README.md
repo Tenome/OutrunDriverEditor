@@ -5,6 +5,7 @@ the original drivers in Blender.
 
 **Driver Studio** is a small window that takes a model, lines it up with one of the game's
 drivers, converts it and installs it. The original file is backed up and can be restored.
+It can also add your models as **new characters** beside the original six.
 
 ## What you need
 
@@ -12,7 +13,6 @@ drivers, converts it and installs it. The original file is backed up and can be 
 - [OutRun2006Tweaks](https://github.com/emoose/OutRun2006Tweaks), with:
   - `UseHiDefCharacters` on. The editor replaces the hi-def Alberto, Jennifer and Clarissa
     that this setting switches to.
-  - `AllowCharacterSelection` on, if you want to pick drivers on the licence screen.
 - [Blender 3.6](https://www.blender.org/download/lts/3-6/). Other versions are untested with
   the whole process.
 - [Python 3](https://www.python.org/downloads/), only to run from source or use the command
@@ -43,12 +43,32 @@ No game files are included here. Everything is read from your own installation.
 | Alberto | `dr_mh00` |
 | Jennifer | `dr_lh00` |
 | Clarissa | `dr_gh00` |
-| Spare man | `dr_s00` |
-| Spare man | `dr_w00` |
-| Spare woman | `dr_h00` |
+| Sam | `dr_s00` |
+| Wolf | `dr_w00` |
+| Holly | `dr_h00` |
 
-These are the six choices on the licence screen. The licence screen keeps showing the original
-portraits. Adding a seventh character is not supported.
+These are the six choices on the licence screen. Replacing a driver keeps the original's
+portrait and name in the menu.
+
+## Adding new characters
+
+1. In Driver Studio, select one of your models, and the driver whose body it should use.
+2. Press **Add model as a new character...** and give it a name.
+3. In the game, open the licence screen's driver menu and press down on the bottom row to reach
+   the new characters. Up on the top row goes back.
+
+Studio draws the photo and name from your model. Characters are shown six to a
+page, and the menu has as many pages as they need.
+
+This works through a small plugin, `dsound.dll`, that Studio copies into the game folder along
+with `extra_characters.ini` and a `characters` folder. It changes nothing on disk in the game
+itself: delete `dsound.dll` to turn it off. Your licence still records one of the original six
+(the body the character borrows), so saves stay valid without the plugin. The plugin writes
+what it did to `extra_characters.log`.
+
+To use your own menu pictures, replace the `.png` files in the character's folder. Their
+proportions are 66x75 (thumbnail) and 179x16 (name), at any size, and they are stored upside
+down.
 
 ## Preparing a model
 
@@ -64,9 +84,11 @@ The model does not need to be rigged: it takes its bone weights from the driver 
 
 ## What has been tested
 
-Tested in game: replacing Alberto, with simple and textured models, and editing the original
-model. The other five drivers have been built and checked outside the game only. Please report
-problems with them.
+Tested in game: replacing Alberto, with simple and textured models, editing the original model,
+and adding new characters on all six drivers' bodies, with their menu pages, photos and names.
+The women's skeletons are narrower at the shoulders, so Studio narrows a model to suit them;
+this has been checked in game. Replacing a driver other than Alberto has been
+checked outside the game only.
 
 Only one installation of the game has been tried.
 
@@ -120,8 +142,9 @@ these.
 
 ## Building from source
 
-`Driver Studio.bat` runs the window directly with Python. `build_exe.bat` makes
-`dist\DriverStudio.exe` and needs [PyInstaller](https://pyinstaller.org/).
+`Driver Studio.bat` runs the window directly with Python. `plugin\build_plugin.bat` makes the
+plugin and needs the 32-bit Visual C++ tools. `build_exe.bat` then makes `dist\DriverStudio.exe`,
+with the plugin inside, and needs [PyInstaller](https://pyinstaller.org/).
 
 ## How it works
 
@@ -143,7 +166,11 @@ parts, and keeps shared points weighted alike so that no seams open.
 | `or2_lineup.py`, `lineup_blender.py` | place a model on a driver |
 | `fit_model_blender.py` | turn it into the driver's parts |
 | `driver_studio.py`, `or2_studio.py`, `game_install.py` | the window and installing |
+| `extra_slots.py`, `portrait_blender.py` | extra characters and their menu pictures |
 | `examples_big_head.py` | a small example edit |
+
+The plugin is in `plugin`. `extra_characters.cpp` points a driver at the picked character's
+model, `licence_menu.cpp` adds the menu pages and `licence_art.cpp` paints the pictures.
 
 ## Credits
 
