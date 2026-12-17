@@ -3,6 +3,7 @@
 #include <windows.h>
 
 void StartExtraCharacters();
+void StartExtraCars();
 
 #define DSOUND_FUNCTIONS(apply) \
     apply(DirectSoundCreate) apply(DirectSoundEnumerateA) apply(DirectSoundEnumerateW) \
@@ -33,6 +34,7 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID)
         DisableThreadLibraryCalls(instance);
         LoadRealDsound();
         StartExtraCharacters();
+        StartExtraCars();
     }
     return TRUE;
 }

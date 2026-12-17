@@ -1,4 +1,4 @@
-"""Puts driver mesh files into the game and takes them out again, keeping the originals."""
+"""Puts mesh files into the game and takes them out again, keeping the originals."""
 
 import hashlib
 import shutil
@@ -12,9 +12,12 @@ def installed_path(game_folder, driver):
     return Path(game_folder) / "Chr" / f"obj_chr_{driver}_pmt.sz"
 
 
-def backup_path(game_folder, driver):
-    installed = installed_path(game_folder, driver)
+def backup_of(installed):
     return installed.with_name(installed.name + ".original")
+
+
+def backup_path(game_folder, driver):
+    return backup_of(installed_path(game_folder, driver))
 
 
 def game_is_running():
@@ -23,17 +26,24 @@ def game_is_running():
     return GAME_PROCESS.lower() in listing.stdout.lower()
 
 
-def install(game_folder, driver, source):
-    installed, backup = installed_path(game_folder, driver), backup_path(game_folder, driver)
-    if not backup.exists():
-        shutil.copy2(installed, backup)
+def install_file(installed, source):
+    """Replaces a game file, first keeping the original beside it."""
+    if not backup_of(installed).exists():
+        shutil.copy2(installed, backup_of(installed))
     shutil.copyfile(source, installed)
 
 
+def restore_file(installed):
+    if backup_of(installed).exists():
+        shutil.copy2(backup_of(installed), installed)
+
+
+def install(game_folder, driver, source):
+    install_file(installed_path(game_folder, driver), source)
+
+
 def restore(game_folder, driver):
-    backup = backup_path(game_folder, driver)
-    if backup.exists():
-        shutil.copy2(backup, installed_path(game_folder, driver))
+    restore_file(installed_path(game_folder, driver))
 
 
 def file_hash(path):

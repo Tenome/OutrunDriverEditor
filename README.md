@@ -108,6 +108,41 @@ Only one installation of the game has been tried.
 - Only the in-car driver models are replaced, not the low-detail ones used for traffic and
   other players.
 
+## Custom cars
+
+Driver Studio's **Extra cars** panel adds a car model as another look for one of the game's
+cars. Choose a model file, a name, and the car it should share an entry with. In the car
+select screen, highlight that car and press **Y** on a gamepad (or **V**) to step through the
+original and your cars. The choice is remembered. Driver Studio installs a `dsound.dll` plugin
+for this (the same one as for extra characters) and keeps the files under `custom_cars\`.
+
+Extra cars are new, and the stepping between looks has had little testing in the game. If the
+screen misbehaves, remove the car in Driver Studio.
+
+Replacing a car outright works from the command line and has been tested in the game. A custom model takes the looks of one of the game's cars. That
+car's handling, collision, wheel positions and seats stay, and your model is scaled so its
+wheelbase matches.
+
+```powershell
+python tools\import_car.py dino "C:\Models\car.obj" --game "C:\Games\OutRun2006" --blender "C:\Program Files\Blender Foundation\Blender 3.6\blender.exe"
+```
+
+```powershell
+python tools\import_car.py dino --restore --game "C:\Games\OutRun2006"
+```
+
+- The first word is the car to replace, as in the game's file names (`Cars\obj_plcar_*`). Its
+  tuned version is changed too, and both originals are backed up.
+- `--game` and `--blender` can be left out once Driver Studio has saved them.
+- Wheels must be separate geometry with `tire`, `tyre` or `wheel` in their material or object
+  names. The model should face Blender's front view; add `--turn-around` if it does not.
+- Every face is made two-sided, so models with inconsistent winding show correctly.
+- The body gets one picture for each material. A car has room for a handful.
+- The game gives a car about 1 MB for its pictures and shapes, so large pictures are shrunk
+  to fit.
+- Doors and brake lamps of the replaced car are removed. The cockpit view still shows its
+  interior, and the menu still shows its name.
+
 ## Editing an original driver
 
 Run these from a copy of this repository, changing the paths to yours. First, read the driver
@@ -167,6 +202,7 @@ parts, and keeps shared points weighted alike so that no seams open.
 | `fit_model_blender.py` | turn it into the driver's parts |
 | `driver_studio.py`, `or2_studio.py`, `game_install.py` | the window and installing |
 | `extra_slots.py`, `portrait_blender.py` | extra characters and their menu pictures |
+| `or2_car.py`, `import_car.py`, `import_car_blender.py`, `car_preview_blender.py` | custom cars |
 | `examples_big_head.py` | a small example edit |
 
 The plugin is in `plugin`. `extra_characters.cpp` points a driver at the picked character's

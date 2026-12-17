@@ -11,8 +11,10 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import extra_cars
 import extra_slots
 import game_install
+import or2_car
 
 IS_EXE = getattr(sys, "frozen", False)
 # The exe unpacks the Blender scripts to a temporary folder, but keeps your files beside itself
@@ -217,6 +219,38 @@ def add_extra_character(settings, character, slot, name, report=lambda message: 
 def remove_extra_character(settings, name):
     check_game_closed()
     extra_slots.remove(settings["game_folder"], name)
+
+
+def car_names(settings):
+    """The game's cars that a new car can be built on (each one's tuned version comes along)."""
+    layouts = or2_car.read_layouts(settings["game_folder"])
+    return sorted(name for name in layouts if not name.endswith("_t"))
+
+
+def add_extra_car(settings, model_path, base_car, name, turn_around, report=lambda message: None):
+    """Builds the model for the base car and its tuned version, and adds it as a variant of that car."""
+    check_game_closed()
+    name = menu_name(name)
+    if not name:
+        raise StudioError("Give the car a name using letters or numbers.")
+    game_folder = settings["game_folder"]
+    work = TEMP / "car_build"
+    work.mkdir(parents=True, exist_ok=True)
+    built = {}
+    for car in (base_car, f"{base_car}_t"):
+        report(f"Building the {car} version...")
+        built[car] = work / f"{car}.sz"
+        run_blender(settings, "import_car_blender.py",
+                    [game_folder, car, model_path, built[car], *(["--turn-around"] if turn_around else [])])
+    check_game_closed()
+    extra_slots.install_plugin(game_folder, PLUGIN)
+    extra_cars.add(game_folder, name, base_car, built[base_car], built[f"{base_car}_t"])
+    shutil.rmtree(work)
+
+
+def remove_extra_car(settings, name):
+    check_game_closed()
+    extra_cars.remove(settings["game_folder"], name)
 
 
 def restore(settings, slot):

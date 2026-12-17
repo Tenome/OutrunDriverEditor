@@ -1,0 +1,318 @@
+"""Reshapes one of the game's cars into a custom car model and writes the new mesh file.
+
+    blender --background --python import_car_blender.py --
+        <game folder> <car to replace> <model> <output .sz> [--turn-around]
+
+The model needs its wheels to be separate geometry, with "tire", "tyre" or "wheel" in their
+material or object names, and its nose towards Blender's front view (-Y); --turn-around
+is for models that face the other way.
+
+Only the looks change. The game still drives the replaced car: its handling, collision,
+wheel positions and driver seats stay as they were, so the model is sized to match it.
+"""
+
+import argparse
+import re
+import sys
+import zlib
+from dataclasses import dataclass
+from pathlib import Path
+
+import bpy
+import numpy
+from mathutils import Vector
+
+sys.path.insert(0, str(Path(__file__).parent))
+import or2_blender
+import or2_car
+from or2_character import PmtPackage, Submesh, Vertex
+from or2_writer import MeshFileWriter, build_dxt1_dds, halve
+
+# The car selection screen unpacks a car's textures and vertices into a block of this size.
+# A bigger car crashes the game.
+VIDEO_MEMORY_LIMIT = 0xFA000
+
+WHEEL_NAME = re.compile(r"tire|tyre|wheel", re.IGNORECASE)
+
+MODEL_IMPORTERS = {
+    ".obj": lambda path: bpy.ops.import_scene.obj(filepath=path),
+    ".fbx": lambda path: bpy.ops.import_scene.fbx(filepath=path),
+    ".glb": lambda path: bpy.ops.import_scene.gltf(filepath=path),
+    ".gltf": lambda path: bpy.ops.import_scene.gltf(filepath=path),
+}
+
+
+@dataclass
+class Corner:
+    position: Vector        # car space: Y up, nose towards -Z
+    normal: Vector
+    uv: tuple
+
+
+@dataclass
+class Triangle:
+    corners: tuple
+    material: object        # the Blender material, or None
+    is_wheel: bool
+
+
+def load_model(path):
+    if path.suffix.lower() == ".blend":
+        bpy.ops.wm.open_mainfile(filepath=str(path))
+        return
+    if path.suffix.lower() not in MODEL_IMPORTERS:
+        raise ValueError(f"cannot read {path.suffix} files; use .obj, .fbx, .glb, .gltf or .blend")
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    MODEL_IMPORTERS[path.suffix.lower()](str(path))
+
+
+def car_space(vector, turn_around):
+    """From a Blender model facing -Y to the game's car facing -Z. Both are right-handed."""
+    x, y, z = vector
+    return Vector((x, z, -y)) if turn_around else Vector((-x, z, y))
+
+
+def read_triangles(turn_around):
+    triangles = []
+    for obj in bpy.context.scene.objects:
+        if obj.type != "MESH" or not obj.visible_get():
+            continue
+        mesh = obj.data
+        mesh.calc_loop_triangles()
+        normals = or2_blender.corner_normals(mesh)
+        normal_transform = obj.matrix_world.to_3x3().inverted().transposed()
+        uv_layer = mesh.uv_layers.active.data if mesh.uv_layers.active else None
+
+        for triangle in mesh.loop_triangles:
+            material = obj.material_slots[triangle.material_index].material if obj.material_slots else None
+            corners = tuple(
+                Corner(car_space(obj.matrix_world @ mesh.vertices[mesh.loops[loop].vertex_index].co, turn_around),
+                       car_space((normal_transform @ normals[loop]).normalized(), turn_around),
+                       tuple(uv_layer[loop].uv) if uv_layer else (0.0, 0.0))
+                for loop in triangle.loops)
+            names = [obj.name, material.name if material else ""]
+            triangles.append(Triangle(corners, material, any(WHEEL_NAME.search(name) for name in names)))
+    return triangles
+
+
+def bounds(triangles):
+    points = [corner.position for triangle in triangles for corner in triangle.corners]
+    low = Vector(min(point[axis] for point in points) for axis in range(3))
+    high = Vector(max(point[axis] for point in points) for axis in range(3))
+    return low, high
+
+
+def split_wheels(triangles):
+    """(side, end) -> triangles, where side is the sign of X and end the sign of Z."""
+    wheel_triangles = [triangle for triangle in triangles if triangle.is_wheel]
+    if not wheel_triangles:
+        raise ValueError('no wheels found: put "tire" or "wheel" in their material or object names')
+    low, high = bounds(wheel_triangles)
+    middle = (low + high) / 2
+    wheels = {(side, end): [] for side in (-1, 1) for end in (-1, 1)}
+    for triangle in wheel_triangles:
+        centre = sum((corner.position for corner in triangle.corners), Vector()) / 3
+        wheels[(1 if centre.x > middle.x else -1, 1 if centre.z > middle.z else -1)].append(triangle)
+    if not all(wheels.values()):
+        raise ValueError("expected four wheels, one near each corner of the car")
+    return wheels
+
+
+@dataclass
+class Fit:
+    """How the model is scaled and moved so its wheels sit where the game's car has them."""
+    scale: float
+    offset: Vector
+
+    def place(self, position):
+        return position * self.scale + self.offset
+
+
+def fit_to_car(wheels, layout):
+    centres = {corner: sum(bounds(triangles), Vector()) / 2 for corner, triangles in wheels.items()}
+    front_axle = (centres[(-1, -1)] + centres[(1, -1)]) / 2
+    rear_axle = (centres[(-1, 1)] + centres[(1, 1)]) / 2
+    axle_middle = (front_axle + rear_axle) / 2
+    scale = layout.wheelbase / (rear_axle.z - front_axle.z)
+    offset = Vector((-axle_middle.x * scale,
+                     layout.wheel_radius - axle_middle.y * scale,
+                     layout.axle_midpoint - axle_middle.z * scale))
+    return Fit(scale, offset)
+
+
+def place_wheel(triangles, fit, donor_wheel):
+    """Moves one wheel around its own axle, sized to the game's tyre radius.
+
+    Sideways it stays where the model had it, so it lines up with the wheel arches.
+    """
+    low, high = bounds(triangles)
+    axle = (low + high) / 2
+    radius = max(high.y - low.y, high.z - low.z) / 2
+    radial_scale = donor_wheel.position[1] / radius
+
+    def place(position):
+        return Vector((fit.place(position).x - donor_wheel.position[0],
+                       (position.y - axle.y) * radial_scale,
+                       (position.z - axle.z) * radial_scale))
+    return place
+
+
+def two_sided(triangle):
+    """The triangle seen from either side: two sets of corners, each wound and lit to face its way.
+
+    The game draws only the side a triangle is wound towards, and ripped models often wind
+    their faces at random.
+    """
+    a, b, c = triangle.corners
+    facing = (b.position - a.position).cross(c.position - a.position)
+
+    def towards(side, corners):
+        return [Corner(corner.position, corner.normal if corner.normal.dot(side) >= 0 else -corner.normal, corner.uv)
+                for corner in corners]
+
+    return towards(facing, (a, b, c)), towards(-facing, (a, c, b))
+
+
+def to_submesh(triangles, place, material_group):
+    vertices, faces, index_of = [], [], {}
+    for triangle in triangles:
+        for corners in two_sided(triangle):
+            face = []
+            for corner in corners:
+                u, v = corner.uv
+                vertex = Vertex(tuple(place(corner.position)), tuple(corner.normal), (u, 1.0 - v), ())
+                key = tuple(round(value, 4) for value in (*vertex.position, *vertex.normal, *vertex.uv))
+                if key not in index_of:
+                    index_of[key] = len(vertices)
+                    vertices.append(vertex)
+                face.append(index_of[key])
+            faces.append(tuple(face))
+    return Submesh(vertices, faces, None, material_group)
+
+
+def surface_area(triangles):
+    return sum((b.position - a.position).cross(c.position - a.position).length / 2
+               for a, b, c in (triangle.corners for triangle in triangles))
+
+
+def material_pixels(material):
+    """The material's picture, or a plain square of its colour if it has none."""
+    image = or2_blender.material_image(material)
+    if image:
+        return or2_blender.texture_ready_pixels(image)
+    colour = material.diffuse_color if material else (0.5, 0.5, 0.5, 1.0)
+    srgb = [round(255 * value ** (1 / 2.2)) for value in colour[:3]]
+    return numpy.full((4, 4, 4), [*srgb, 255], dtype=numpy.uint8)
+
+
+def group_by_material(triangles):
+    groups = {}
+    for triangle in triangles:
+        groups.setdefault(triangle.material, []).append(triangle)
+    return groups
+
+
+class CarBuilder:
+    def __init__(self, source_file, layout):
+        self.layout = layout
+        self.writer = MeshFileWriter(source_file.read_bytes())
+        self.package = PmtPackage(zlib.decompress(source_file.read_bytes()))
+        self.pictures = {}      # texture number -> pixels, written once their sizes are settled
+        self.areas = {}         # texture number -> how much of the car's surface it covers
+
+    def fill(self, object_index, meshes):
+        """meshes: material group -> Submesh. The object's other meshes are emptied."""
+        record = self.package.object_record(object_index)
+        every_group = [group for _, _, group in self.package.draw_list(record)]
+        self.writer.replace_object(object_index, {group: meshes.get(group, Submesh([], [], None, group))
+                                                  for group in every_group})
+
+    def show(self, object_indices, triangles_of_object, places):
+        """Draws each object's triangles, giving every material one of the donor's textures.
+
+        object_indices share their textures, as the four tyres do.
+        """
+        forbidden = (self.layout.repainted_textures
+                     | or2_car.textures_used_elsewhere(self.package, object_indices))
+        slots = {index: or2_car.texture_slots(self.package, index, forbidden) for index in object_indices}
+        materials = list(group_by_material([t for ts in triangles_of_object.values() for t in ts]))
+        available = min(len(slots[index]) for index in object_indices)
+        if len(materials) > available:
+            raise ValueError(f"the model uses {len(materials)} materials where the {self.layout.name} "
+                             f"has room for {available}; join some of them")
+
+        for index in object_indices:
+            by_material = group_by_material(triangles_of_object[index])
+            meshes = {}
+            for material, slot in zip(materials, slots[index]):
+                if material in by_material:
+                    self.areas[slot.texture_index] = (self.areas.get(slot.texture_index, 0)
+                                                      + surface_area(by_material[material]))
+                    meshes[slot.material_group] = to_submesh(by_material[material], places[index],
+                                                             slot.material_group)
+                self.pictures[slot.texture_index] = material_pixels(material)
+            self.fill(index, meshes)
+
+    def build(self, triangles):
+        wheels = split_wheels(triangles)
+        fit = fit_to_car(wheels, self.layout)
+
+        body = [triangle for triangle in triangles if not triangle.is_wheel]
+        self.show([self.layout.body], {self.layout.body: body}, {self.layout.body: fit.place})
+
+        tyre_triangles, tyre_places = {}, {}
+        for donor_wheel in self.layout.wheels:
+            x, _, z = donor_wheel.position
+            corner = (1 if x > 0 else -1, 1 if z > self.layout.axle_midpoint else -1)
+            tyre_triangles[donor_wheel.tyre] = wheels[corner]
+            tyre_places[donor_wheel.tyre] = place_wheel(wheels[corner], fit, donor_wheel)
+        self.show(list(tyre_triangles), tyre_triangles, tyre_places)
+
+        unwanted = [door.object_number for door in self.layout.doors] + self.layout.lamps
+        unwanted += [part for wheel in self.layout.wheels for part in wheel.attachments]
+        for object_index in unwanted:
+            self.fill(object_index, {})
+        self.write_pictures()
+        return fit
+
+    def write_pictures(self):
+        """Adds the model's pictures, shrinking them until the car fits in the game's memory.
+
+        The first to be halved is the one with the most pixels for the surface it covers.
+        """
+        for texture_index, pixels in self.pictures.items():
+            self.writer.replace_texture(texture_index, pixels, build_dxt1_dds)
+        self.writer.pack_video()
+        while len(self.writer.video) > VIDEO_MEMORY_LIMIT:
+            shrinkable = [index for index, pixels in self.pictures.items() if max(pixels.shape[:2]) > 32]
+            if not shrinkable:
+                raise ValueError("the model has too much geometry to fit in the game's memory for a car")
+            index = max(shrinkable, key=lambda i: self.pictures[i].size / self.areas[i])
+            self.pictures[index] = halve(self.pictures[index])
+            self.writer.replace_texture(index, self.pictures[index], build_dxt1_dds)
+            self.writer.pack_video()
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="import_car_blender.py")
+    parser.add_argument("game_folder", type=Path)
+    parser.add_argument("car")
+    parser.add_argument("model", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--turn-around", action="store_true")
+    arguments = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
+
+    layouts = or2_car.read_layouts(arguments.game_folder)
+    if arguments.car not in layouts:
+        raise ValueError(f"no car called {arguments.car}; choose from {', '.join(sorted(layouts))}")
+
+    load_model(arguments.model.resolve())
+    builder = CarBuilder(or2_car.original_mesh_path(arguments.game_folder, arguments.car), layouts[arguments.car])
+    fit = builder.build(read_triangles(arguments.turn_around))
+    arguments.output.write_bytes(builder.writer.compressed())
+    sizes = ", ".join(f"{p.shape[1]}x{p.shape[0]}" for p in builder.pictures.values())  # body first, tyres last
+    print(f"EXPORTED {arguments.output} at scale {fit.scale:.3f}, pictures {sizes}, "
+          f"{len(builder.writer.video)} of {VIDEO_MEMORY_LIMIT} bytes")
+
+
+main()
