@@ -351,6 +351,7 @@ def main():
         raise ValueError(f"no car called {arguments.car}; choose from {', '.join(sorted(layouts))}")
 
     load_model(arguments.model.resolve())
+    or2_blender.bake_colours([obj for obj in bpy.context.scene.objects if obj.visible_get()], size=512)
     builder = CarBuilder(or2_car.original_mesh_path(arguments.game_folder, arguments.car), layouts[arguments.car])
     fit = builder.build(read_triangles(arguments.turn_around))
     arguments.output.write_bytes(builder.writer.compressed())

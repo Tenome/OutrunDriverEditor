@@ -80,6 +80,8 @@ def add_model(model_path, output_path):
     imported = remove_bone_markers(imported)
     if not any(obj.type == "MESH" for obj in imported):
         raise ValueError("the file has no meshes")
+    or2_blender.bake_colours([o for o in imported if o.type == "MESH"])
+    or2_blender.show_colour_images_in_previews([m for m in bpy.data.materials if m.use_nodes and m.node_tree])
     bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=str(Path(output_path).resolve()))
 

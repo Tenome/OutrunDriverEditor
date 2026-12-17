@@ -15,7 +15,9 @@ It can also add your models as **new characters** beside the original six.
     that this setting switches to.
 - [Blender](https://www.blender.org/download/), version 3.6 or newer. Drivers and cars have been
   tried with 3.6 and 5.0. A `.blend` file needs a Blender at least as new as the one that saved it.
-  Only the objects that are visible in the file are used, so hidden rig shapes are left out.
+  Only the objects that are visible in the file are used, so hidden rig shapes are left out. Materials
+  coloured by shader nodes (tints, node groups) are baked to pictures with Blender's Cycles when a model is
+  added, which takes about a minute for a large model.
 - [Python 3](https://www.python.org/downloads/), only to run from source or use the command
   line.
 

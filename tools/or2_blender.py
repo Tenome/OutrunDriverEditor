@@ -37,15 +37,55 @@ def fingerprint(obj):
     return hashlib.sha1(repr(summary).encode()).hexdigest()
 
 
+BAKED_NODE_NAME = "or2_baked_colour"
+
+
+def images_feeding(socket, found, visited=None):
+    """Colour images (not data maps such as normals) that feed the socket, following links through node groups."""
+    visited = visited if visited is not None else set()
+    for link in socket.links:
+        node = link.from_node
+        if node in visited:
+            continue
+        visited.add(node)
+        if node.type == "TEX_IMAGE" and node.image and node.image.colorspace_settings.name != "Non-Color":
+            found.append(node.image)
+        for source in node.inputs:
+            images_feeding(source, found, visited)
+        if node.type == "GROUP" and node.node_tree:
+            group_output = next((n for n in node.node_tree.nodes if n.type == "GROUP_OUTPUT"), None)
+            for source in (group_output.inputs if group_output else []):
+                images_feeding(source, found, visited)
+
+
 def material_image(material):
-    """The image plugged into the material's base colour, or None."""
+    """The picture that colours the material: the image plugged into its base colour, however many
+    nodes (tints, node groups) lie between. Failing that, its largest colour image. None if it has none."""
     if not material or not material.use_nodes:
         return None
-    for node in material.node_tree.nodes:
-        if node.type == "BSDF_PRINCIPLED" and node.inputs["Base Color"].is_linked:
-            source = node.inputs["Base Color"].links[0].from_node
-            return source.image if source.type == "TEX_IMAGE" else None
-    return None
+    baked = material.node_tree.nodes.get(BAKED_NODE_NAME)
+    if baked and baked.image:
+        return baked.image
+    shaders = [node for node in material.node_tree.nodes if node.type == "BSDF_PRINCIPLED"]
+    for shader in shaders:
+        found = []
+        images_feeding(shader.inputs["Base Color"], found)
+        if found:
+            return found[0]
+    colour_images = [node.image for node in material.node_tree.nodes
+                     if node.type == "TEX_IMAGE" and node.image and node.image.colorspace_settings.name != "Non-Color"]
+    return max(colour_images, key=lambda image: image.size[0] * image.size[1], default=None)
+
+
+def show_colour_images_in_previews(materials):
+    """Blender's solid-colour preview draws each material's active image node. Make that the colour image,
+    not whichever data map (normal, mask) a shader group happens to leave active."""
+    for material in materials:
+        image = material_image(material)
+        node = next((n for n in material.node_tree.nodes if n.type == "TEX_IMAGE" and n.image == image), None) \
+            if image else None
+        if node:
+            material.node_tree.nodes.active = node
 
 
 def image_pixels(image):
@@ -147,3 +187,52 @@ def read_submesh(obj):
         a, b, c = corners
         triangles.append((a, c, b))
     return Submesh(vertices, triangles, None, obj["or2_material_group"])
+
+
+def needs_baking(material):
+    """True if the material's colour is made by shader nodes (tints, node groups) rather than being one image."""
+    if not material or not material.use_nodes or BAKED_NODE_NAME in material.node_tree.nodes:
+        return False
+    for shader in (n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"):
+        links = shader.inputs["Base Color"].links
+        if links and links[0].from_node.type == "TEX_IMAGE":
+            return False
+    return True
+
+
+def bake_colours(objects, size=1024):
+    """Draws the colour of every node-made material into a picture with Cycles, as Blender shows it.
+
+    Each such material gets an image node named BAKED_NODE_NAME, which material_image then prefers.
+    """
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 1
+    scene.render.bake.use_pass_direct = False
+    scene.render.bake.use_pass_indirect = False
+    scene.render.bake.use_pass_color = True
+    scene.render.bake.margin = 8
+    biggest_user = {}
+    for obj in objects:
+        if obj.type != "MESH" or not obj.data.uv_layers:
+            continue
+        for material in obj.data.materials:
+            if needs_baking(material) and len(obj.data.polygons) > len(
+                    biggest_user[material].data.polygons if material in biggest_user else ()):
+                biggest_user[material] = obj
+    for material, obj in biggest_user.items():
+        picture = bpy.data.images.new(f"baked_{material.name}", size, size, alpha=True)
+        node = material.node_tree.nodes.new("ShaderNodeTexImage")
+        node.name = BAKED_NODE_NAME
+        node.image = picture
+        material.node_tree.nodes.active = node
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        for slot_number, slot in enumerate(obj.material_slots):     # only this material is baked
+            if slot.material != material:
+                continue
+            obj.active_material_index = slot_number
+        bpy.ops.object.bake(type="DIFFUSE")
+        picture.pack()

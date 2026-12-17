@@ -89,7 +89,8 @@ class DriverSurface:
 
 def flat_colour(material):
     """The plain colour of a material without a texture, as stored in an image (sRGB)."""
-    shader = material.node_tree.nodes.get("Principled BSDF") if material and material.use_nodes else None
+    shader = next((node for node in material.node_tree.nodes if node.type == "BSDF_PRINCIPLED"), None) \
+        if material and material.use_nodes else None
     linear = shader.inputs["Base Color"].default_value if shader else (0.6, 0.6, 0.6, 1.0)
     return (*(channel ** (1 / 2.2) for channel in linear[:3]), 1.0)
 
