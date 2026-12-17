@@ -1,7 +1,7 @@
 // Extra cars for OutRun 2006: Coast 2 Coast.
 //
 // The car select screen's list is built into the game, so a custom car cannot be a new
-// entry. Instead it shares an entry with a car of the game: pressing Y (or the V key) on
+// entry. Instead it shares an entry with a car of the game: pressing the left stick in (or the P key) on
 // that entry steps through the original car and the extras that borrow it.
 //
 // The game loads a car's model from a table of file paths, the same table the extra
@@ -191,10 +191,10 @@ void PointCarsAtPickedModels()
 
 using XInputGetStateFunction = DWORD(WINAPI*)(DWORD, void*);
 
-bool GamepadYIsDown()
+bool GamepadLeftStickIsPressed()
 {
     struct State { DWORD packet; WORD buttons; BYTE triggers[2]; SHORT sticks[4]; };
-    constexpr WORD ButtonY = 0x8000;
+    constexpr WORD ButtonLeftStick = 0x0040;
     static XInputGetStateFunction getState = [] {
         HMODULE library = LoadLibraryA("xinput1_4.dll");
         if (!library)
@@ -203,7 +203,7 @@ bool GamepadYIsDown()
     }();
     for (DWORD pad = 0; getState && pad < 4; pad++) {
         State state;
-        if (getState(pad, &state) == ERROR_SUCCESS && (state.buttons & ButtonY))
+        if (getState(pad, &state) == ERROR_SUCCESS && (state.buttons & ButtonLeftStick))
             return true;
     }
     return false;
@@ -219,7 +219,7 @@ bool GameHasFocus()
 bool NextCarButtonWasPressed()
 {
     static bool wasDown = false;
-    const bool isDown = GameHasFocus() && ((GetAsyncKeyState('V') & 0x8000) || GamepadYIsDown());
+    const bool isDown = GameHasFocus() && ((GetAsyncKeyState('P') & 0x8000) || GamepadLeftStickIsPressed());
     const bool pressed = isDown && !wasDown;
     wasDown = isDown;
     return pressed;

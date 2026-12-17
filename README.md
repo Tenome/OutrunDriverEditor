@@ -112,7 +112,7 @@ Only one installation of the game has been tried.
 
 Driver Studio's **Extra cars** panel adds a car model as another look for one of the game's
 cars. Choose a model file, a name, and the car it should share an entry with. In the car
-select screen, highlight that car and press **Y** on a gamepad (or **V**) to step through the
+select screen, highlight that car and press **P** (or click the gamepad's **left stick** in) to step through the
 original and your cars. The choice is remembered. Driver Studio installs a `dsound.dll` plugin
 for this (the same one as for extra characters) and keeps the files under `custom_cars\`.
 

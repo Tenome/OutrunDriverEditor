@@ -172,8 +172,8 @@ class DriverStudio:
         self.button(frame, "Add car model (obj, fbx, glb, blend)...", self.add_extra_car).pack(fill="x", pady=(6, 2))
         self.button(frame, "Remove car", self.remove_extra_car).pack(fill="x", pady=2)
         note = ("A new car shares the car-select entry of the car you\n"
-                "choose. In the game, highlight that car and press Y on\n"
-                "a gamepad (or V) to step through its looks.")
+                "choose. In the game, highlight that car and press P (or\n"
+                "click the left stick) to step through its looks.")
         ttk.Label(frame, text=note, justify="left").pack(anchor="w", pady=(6, 0))
 
     # Selections
@@ -415,7 +415,7 @@ class DriverStudio:
 
         def added(_):
             self.refresh_extra_cars()
-            self.status.config(text=f"{name} can now be picked in the game: highlight {base_car}, press Y or V.")
+            self.status.config(text=f"{name} can now be picked in the game: highlight {base_car}, press P.")
 
         self.run_job("Building...",
                      lambda: or2_studio.add_extra_car(settings, model, base_car, name, turn_around, self.report),

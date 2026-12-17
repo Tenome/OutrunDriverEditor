@@ -1,7 +1,7 @@
 """The game folder's side of extra cars: the list of them and each one's files.
 
 The plugin (see extra_slots.install_plugin) reads extra_cars.ini. An extra car shares the
-car select entry of one of the game's cars, and is stepped to with Y (or the V key).
+car select entry of one of the game's cars, and is stepped to with the P key (or a click of the gamepad left stick).
 """
 
 import configparser
