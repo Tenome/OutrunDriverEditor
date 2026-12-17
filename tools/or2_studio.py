@@ -222,25 +222,31 @@ def remove_extra_character(settings, name):
 
 
 def car_names(settings):
-    """The game's cars that a new car can be built on (each one's tuned version comes along)."""
+    """The cars a model can replace. A car's tuned version comes along; a tuned car with no plain one is listed alone."""
     layouts = or2_car.read_layouts(settings["game_folder"])
-    return sorted(name for name in layouts if not name.endswith("_t"))
+    return sorted(name for name in layouts if not (name.endswith("_t") and name[:-2] in layouts))
+
+
+def versions_of_car(settings, car):
+    """The car and, if the game has one, its tuned version."""
+    layouts = or2_car.read_layouts(settings["game_folder"])
+    return [name for name in (car, f"{car}_t") if name in layouts]
 
 
 def car_status(settings, car):
-    original = game_install.backup_of(or2_car.mesh_path(settings["game_folder"], car))
-    return "Custom model" if original.exists() and not game_install.is_same_file(
-        original, or2_car.mesh_path(settings["game_folder"], car)) else "Original"
+    mesh = or2_car.mesh_path(settings["game_folder"], car)
+    original = game_install.backup_of(mesh)
+    return "Custom model" if original.exists() and not game_install.is_same_file(original, mesh) else "Original"
 
 
 def replace_car(settings, car, model_path, turn_around, report=lambda message: None):
-    """Builds the model for the car and its tuned version, and installs both over the originals."""
+    """Builds the model for the car and its tuned version, and installs them over the originals."""
     check_game_closed()
     game_folder = settings["game_folder"]
     work = TEMP / "car_build"
     work.mkdir(parents=True, exist_ok=True)
     built = {}
-    for name in (car, f"{car}_t"):
+    for name in versions_of_car(settings, car):
         report(f"Building the {name} version...")
         built[name] = work / f"{name}.sz"
         run_blender(settings, "import_car_blender.py",
@@ -253,7 +259,7 @@ def replace_car(settings, car, model_path, turn_around, report=lambda message: N
 
 def restore_car(settings, car):
     check_game_closed()
-    for name in (car, f"{car}_t"):
+    for name in versions_of_car(settings, car):
         game_install.restore_file(or2_car.mesh_path(settings["game_folder"], name))
 
 
