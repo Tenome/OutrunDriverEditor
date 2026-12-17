@@ -31,11 +31,13 @@ from or2_writer import MeshFileWriter, build_dxt1_dds, halve
 # The car selection screen unpacks a car's textures and vertices into a block of this size.
 # A bigger car crashes the game.
 VIDEO_MEMORY_LIMIT = 0xFA000
+LARGEST_BODY_RATIO = 1.15   # how much longer or wider than the game's car a model may be before it is shrunk
 
 WHEEL_NAME = re.compile(r"tire|tyre|wheel", re.IGNORECASE)
 
 MODEL_IMPORTERS = {
-    ".obj": lambda path: bpy.ops.import_scene.obj(filepath=path),
+    ".obj": lambda path: (bpy.ops.wm.obj_import if hasattr(bpy.ops.wm, "obj_import")
+                          else bpy.ops.import_scene.obj)(filepath=path),     # the importer's name changed in Blender 3.2
     ".fbx": lambda path: bpy.ops.import_scene.fbx(filepath=path),
     ".glb": lambda path: bpy.ops.import_scene.gltf(filepath=path),
     ".gltf": lambda path: bpy.ops.import_scene.gltf(filepath=path),
@@ -268,14 +270,33 @@ class CarBuilder:
         return [vertex.position for submesh in self.package.object_submeshes(self.layout.body)
                 for vertex in submesh.vertices]
 
+    def shrunk_to_donor_size(self, fit, body):
+        """Wheelbase matching can leave a long or wide model much bigger than the game's car; this shrinks it
+        around its middle and the ground until its length and width are close to the original's."""
+        donor_positions = self.donor_body_positions()
+        donor_low = Vector(min(position[axis] for position in donor_positions) for axis in range(3))
+        donor_high = Vector(max(position[axis] for position in donor_positions) for axis in range(3))
+        low, high = (fit.place(corner) for corner in bounds(body))
+        length_ratio = (high.z - low.z) / (donor_high.z - donor_low.z)
+        width_ratio = (high.x - low.x) / (donor_high.x - donor_low.x)
+        print(f"SIZE The model is {length_ratio:.2f}x as long and {width_ratio:.2f}x as wide as the original car")
+        largest = max(length_ratio, width_ratio)
+        if largest <= LARGEST_BODY_RATIO:
+            return fit
+        factor = 1 / largest
+        pivot = Vector(((low.x + high.x) / 2, 0.0, (low.z + high.z) / 2))
+        print(f"SHRUNK So it was scaled down to {factor:.2f} to match the size of the original car")
+        return Fit(fit.scale * factor, (fit.offset - pivot) * factor + pivot)
+
     def build(self, triangles):
         wheels = split_wheels(triangles)
+        body = [triangle for triangle in triangles if not triangle.is_wheel]
         if wheels:
             fit = fit_to_car(wheels, self.layout)
         else:
             fit = fit_to_donor_body(triangles, self.donor_body_positions())
+        fit = self.shrunk_to_donor_size(fit, body)
 
-        body = [triangle for triangle in triangles if not triangle.is_wheel]
         self.show([self.layout.body], {self.layout.body: body}, {self.layout.body: fit.place})
 
         unwanted = [door.object_number for door in self.layout.doors] + self.layout.lamps

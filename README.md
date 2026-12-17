@@ -13,8 +13,9 @@ It can also add your models as **new characters** beside the original six.
 - [OutRun2006Tweaks](https://github.com/emoose/OutRun2006Tweaks), with:
   - `UseHiDefCharacters` on. The editor replaces the hi-def Alberto, Jennifer and Clarissa
     that this setting switches to.
-- [Blender 3.6](https://www.blender.org/download/lts/3-6/). Other versions are untested with
-  the whole process.
+- [Blender](https://www.blender.org/download/), version 3.6 or newer. Drivers and cars have been
+  tried with 3.6 and 5.0. A `.blend` file needs a Blender at least as new as the one that saved it.
+  Only the objects that are visible in the file are used, so hidden rig shapes are left out.
 - [Python 3](https://www.python.org/downloads/), only to run from source or use the command
   line.
 
@@ -137,6 +138,8 @@ python tools\import_car.py dino --restore --game "C:\Games\OutRun2006"
 - Wheels must be separate geometry with `tire`, `tyre` or `wheel` in their material or object
   names. A model without wheels is scaled to the car's length, and the car gets no wheels.
   The model should face Blender's front view; add `--turn-around` if it does not.
+- A model more than 15% longer or wider than the game's car is scaled down until it is about the
+  same size, and Driver Studio says so. Its wheels stay where the game's wheels are.
 - Every face is made two-sided, so models with inconsistent winding show correctly.
 - The body gets one picture for each material. A car has room for a handful.
 - The game gives a car about 1 MB for its pictures and shapes, so large pictures are shrunk

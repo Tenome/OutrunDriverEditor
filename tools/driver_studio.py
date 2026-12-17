@@ -401,9 +401,11 @@ class DriverStudio:
         turn_around = messagebox.askyesno("Driver Studio", "Does the model face backwards (rear toward Blender's front view)?")
         settings = dict(self.settings)
 
-        def replaced(_):
+        def replaced(size_notes):
             self.refresh_cars()
             self.status.config(text=f"{car} now uses {Path(model).stem}.")
+            if len(size_notes) > 1:
+                messagebox.showinfo("Driver Studio", "\n".join(size_notes) + ".")
 
         self.run_job("Building...",
                      lambda: or2_studio.replace_car(settings, car, model, turn_around, self.report), replaced)

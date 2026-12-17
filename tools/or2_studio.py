@@ -93,6 +93,38 @@ def run_blender(settings, script, arguments, blend_file=None):
     return output
 
 
+def blend_file_major_version(path):
+    """The Blender version a .blend file was saved with (major number only), or None if it can't be told."""
+    with open(path, "rb") as file:
+        header = file.read(17)
+    if not header.startswith(b"BLENDER"):
+        return None         # compressed files can't be read without decompressing them
+    if header[7:8] in (b"_", b"-"):                     # before Blender 5: BLENDER-v306
+        digits = header[9:12]
+    else:                                               # Blender 5 and later: BLENDER17-01v0501
+        digits = header[13:17]
+    return int(digits) // 100 if digits.isdigit() else None
+
+
+def blender_major_version(settings):
+    output = subprocess.run([settings["blender"], "--version"], capture_output=True, text=True,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    found = re.search(r"Blender (\d+)\.", output)
+    return int(found.group(1)) if found else None
+
+
+def explain_unreadable_blend_file(settings, model_path, error):
+    """A .blend file saved by a newer Blender than the one set in Driver Studio is reported as invalid."""
+    if Path(model_path).suffix.lower() != ".blend":
+        return error
+    saved_with, running = blend_file_major_version(model_path), blender_major_version(settings)
+    if saved_with and running and saved_with > running:
+        return StudioError(f"This file was saved with Blender {saved_with}, but the Blender set above is version "
+                           f"{running}, which cannot open it. Set the Blender program to Blender {saved_with} "
+                           "or newer (any version works for everything else).")
+    return error
+
+
 class Character:
     """One model in the library, with its line-up settings."""
 
@@ -127,9 +159,9 @@ def add_character(settings, model_path):
     folder.mkdir(parents=True)
     try:
         run_blender(settings, "lineup_blender.py", ["add", model_path, folder / "model.blend"])
-    except Exception:
+    except Exception as error:
         shutil.rmtree(folder)
-        raise
+        raise explain_unreadable_blend_file(settings, model_path, error) from error
     return Character(folder)
 
 
@@ -246,18 +278,24 @@ def replace_car(settings, car, model_path, turn_around, report=lambda message: N
     game_folder = settings["game_folder"]
     work = TEMP / "car_build"
     work.mkdir(parents=True, exist_ok=True)
-    built = {}
+    built, size_notes = {}, []
     for name in versions_of_car(settings, car):
         report(f"Building the {name} version...")
         built[name] = work / f"{name}.sz"
-        run_blender(settings, "import_car_blender.py",
-                    [game_folder, name, model_path, built[name], *(["--turn-around"] if turn_around else [])])
+        try:
+            output = run_blender(settings, "import_car_blender.py",
+                                 [game_folder, name, model_path, built[name],
+                                  *(["--turn-around"] if turn_around else [])])
+        except StudioError as error:
+            raise explain_unreadable_blend_file(settings, model_path, error) from error
+        size_notes = size_notes or [line for line in output.splitlines() if line.startswith(("SIZE", "SHRUNK"))]
     check_game_closed()
     for name, file in built.items():
         hidden_drivers.put_back_steering_wheel(game_folder, name)
         game_install.install_file(or2_car.mesh_path(game_folder, name), file)
     shutil.rmtree(work)
     reapply_hidden_driver(settings, car)
+    return [note.split(" ", 1)[1] for note in size_notes]     # a second note means the model was shrunk
 
 
 def restore_car(settings, car):

@@ -62,9 +62,22 @@ def remove_bone_markers(objects):
     return kept
 
 
+def keep_only_visible_objects():
+    """Rigs hide their control shapes and helper objects; those are not part of the model."""
+    for obj in [obj for obj in bpy.data.objects if not obj.visible_get()]:
+        bpy.data.objects.remove(obj)
+    return list(bpy.data.objects)
+
+
 def add_model(model_path, output_path):
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    imported = remove_bone_markers(import_model(Path(model_path).resolve()))
+    path = Path(model_path).resolve()
+    if path.suffix.lower() == ".blend":
+        bpy.ops.wm.open_mainfile(filepath=str(path))
+        imported = keep_only_visible_objects()
+    else:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        imported = import_model(path)
+    imported = remove_bone_markers(imported)
     if not any(obj.type == "MESH" for obj in imported):
         raise ValueError("the file has no meshes")
     bpy.ops.file.pack_all()
