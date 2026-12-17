@@ -50,6 +50,10 @@ def file_hash(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def is_same_file(first, second):
+    return file_hash(first) == file_hash(second)
+
+
 def is_original(game_folder, driver):
     backup = backup_path(game_folder, driver)
     return not backup.exists() or file_hash(backup) == file_hash(installed_path(game_folder, driver))

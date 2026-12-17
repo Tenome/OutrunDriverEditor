@@ -8,7 +8,6 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 sys.path.insert(0, str(Path(__file__).parent))
-import extra_cars
 import extra_slots
 import or2_studio
 
@@ -23,31 +22,6 @@ SLIDERS = [
     ("leg_length", "Leg length", 0.4, 1.3, 0.01, 1),
 ]
 PREVIEW_HINT = "Add a model, then select it and a driver to see how it lines up."
-
-
-class AddCarDialog(simpledialog.Dialog):
-    """Asks for the car's name, the car it shares an entry with, and which way the model faces."""
-
-    def __init__(self, parent, default_name, base_cars):
-        self.default_name, self.base_cars = default_name, base_cars
-        super().__init__(parent, "Add car")
-
-    def body(self, frame):
-        ttk.Label(frame, text="Name:").grid(row=0, column=0, sticky="w")
-        self.name = ttk.Entry(frame, width=28)
-        self.name.insert(0, self.default_name)
-        self.name.grid(row=0, column=1, pady=2)
-        ttk.Label(frame, text="Shares the entry of:").grid(row=1, column=0, sticky="w")
-        self.base = ttk.Combobox(frame, values=self.base_cars, state="readonly", width=25)
-        self.base.set(self.base_cars[0])
-        self.base.grid(row=1, column=1, pady=2)
-        self.turn_around = tk.BooleanVar()
-        ttk.Checkbutton(frame, text="The model faces backwards", variable=self.turn_around).grid(
-            row=2, column=0, columnspan=2, sticky="w")
-        return self.name
-
-    def apply(self):
-        self.result = (self.name.get(), self.base.get(), self.turn_around.get())
 
 
 class DriverStudio:
@@ -68,7 +42,7 @@ class DriverStudio:
         self.build_preview_and_sliders()
         self.build_slots()
         self.build_extras()
-        self.build_extra_cars()
+        self.build_cars()
         self.status = ttk.Label(root, text="Ready.", padding=6)
         self.status.grid(row=2, column=0, columnspan=2, sticky="w")
         self.progress = ttk.Progressbar(root, mode="indeterminate", length=200)
@@ -78,7 +52,7 @@ class DriverStudio:
         self.refresh_library()
         self.refresh_slots()
         self.refresh_extras()
-        self.refresh_extra_cars()
+        self.refresh_cars()
         self.slot_list.selection_set(or2_studio.SLOTS[0].driver)
         self.poll_messages()
 
@@ -164,16 +138,21 @@ class DriverStudio:
                 "bottom row to reach the new characters.")
         ttk.Label(frame, text=note, justify="left").pack(anchor="w", pady=(6, 0))
 
-    def build_extra_cars(self):
-        frame = ttk.LabelFrame(self.right_column, text="Extra cars", padding=6)
+    def build_cars(self):
+        frame = ttk.LabelFrame(self.right_column, text="Cars in the game", padding=6)
         frame.pack(fill="x", pady=(6, 0))
-        self.extra_car_list = tk.Listbox(frame, width=44, height=4, exportselection=False)
-        self.extra_car_list.pack(fill="x")
-        self.button(frame, "Add car model (obj, fbx, glb, blend)...", self.add_extra_car).pack(fill="x", pady=(6, 2))
-        self.button(frame, "Remove car", self.remove_extra_car).pack(fill="x", pady=2)
-        note = ("A new car shares the car-select entry of the car you\n"
-                "choose. In the game, highlight that car and press P (or\n"
-                "click the left stick) to step through its looks.")
+        self.car_list = ttk.Treeview(frame, columns=("model",), height=5, selectmode="browse")
+        self.car_list.heading("#0", text="Car")
+        self.car_list.heading("model", text="Now")
+        self.car_list.column("#0", width=130)
+        self.car_list.column("model", width=150)
+        self.car_list.pack(fill="x")
+        self.button(frame, "Replace car with a model (obj, fbx, glb, blend)...", self.replace_car).pack(
+            fill="x", pady=(6, 2))
+        self.button(frame, "Restore original car", self.restore_car).pack(fill="x", pady=2)
+        note = ("The model takes the looks of the selected car; its\n"
+                "handling and wheel positions stay. Wheels must be\n"
+                "separate parts named tire, tyre or wheel.")
         ttk.Label(frame, text=note, justify="left").pack(anchor="w", pady=(6, 0))
 
     # Selections
@@ -222,7 +201,7 @@ class DriverStudio:
             or2_studio.save_settings(self.settings)
             self.refresh_slots()
             self.refresh_extras()
-            self.refresh_extra_cars()
+            self.refresh_cars()
 
     def change_setting(self, name):
         character = self.selected_character()
@@ -390,49 +369,50 @@ class DriverStudio:
             messagebox.showerror("Driver Studio", str(error))
         self.refresh_extras()
 
-    def refresh_extra_cars(self):
-        self.extra_car_list.delete(0, "end")
-        for name in extra_cars.names(self.settings["game_folder"]):
-            base = extra_cars.base_of(self.settings["game_folder"], name)
-            self.extra_car_list.insert("end", f"{name}  (on {base})")
+    def refresh_cars(self):
+        try:
+            names = or2_studio.car_names(self.settings)
+        except (or2_studio.StudioError, OSError):
+            names = []
+        self.car_list.delete(*self.car_list.get_children())
+        for name in names:
+            self.car_list.insert("", "end", iid=name, text=name,
+                                 values=(or2_studio.car_status(self.settings, name),))
 
-    def add_extra_car(self):
+    def selected_car(self):
+        chosen = self.car_list.selection()
+        return chosen[0] if chosen else None
+
+    def replace_car(self):
+        car = self.selected_car()
+        if not car:
+            messagebox.showinfo("Driver Studio", "Select the car to replace first.")
+            return
         model = filedialog.askopenfilename(
             parent=self.root, title="Car model",
             filetypes=[("3D models", "*.obj *.fbx *.glb *.gltf *.blend"), ("All files", "*.*")])
         if not model:
             return
-        try:
-            base_cars = or2_studio.car_names(self.settings)
-        except (or2_studio.StudioError, OSError) as error:
-            messagebox.showerror("Driver Studio", str(error))
-            return
-        choice = AddCarDialog(self.root, Path(model).stem, base_cars)
-        if not choice.result:
-            return
-        name, base_car, turn_around = choice.result
+        turn_around = messagebox.askyesno("Driver Studio", "Does the model face backwards (rear toward Blender's front view)?")
         settings = dict(self.settings)
 
-        def added(_):
-            self.refresh_extra_cars()
-            self.status.config(text=f"{name} can now be picked in the game: highlight {base_car}, press P.")
+        def replaced(_):
+            self.refresh_cars()
+            self.status.config(text=f"{car} now uses {Path(model).stem}.")
 
         self.run_job("Building...",
-                     lambda: or2_studio.add_extra_car(settings, model, base_car, name, turn_around, self.report),
-                     added)
+                     lambda: or2_studio.replace_car(settings, car, model, turn_around, self.report), replaced)
 
-    def remove_extra_car(self):
-        chosen = self.extra_car_list.curselection()
-        if not chosen:
-            return
-        name = extra_cars.names(self.settings["game_folder"])[chosen[0]]
-        if not messagebox.askyesno("Driver Studio", f"Remove the car '{name}'?"):
+    def restore_car(self):
+        car = self.selected_car()
+        if not car:
             return
         try:
-            or2_studio.remove_extra_car(self.settings, name)
+            or2_studio.restore_car(self.settings, car)
+            self.status.config(text=f"{car} restored.")
         except (or2_studio.StudioError, OSError) as error:
             messagebox.showerror("Driver Studio", str(error))
-        self.refresh_extra_cars()
+        self.refresh_cars()
 
     def restore_slots(self, slots):
         try:

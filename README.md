@@ -110,16 +110,11 @@ Only one installation of the game has been tried.
 
 ## Custom cars
 
-Driver Studio's **Extra cars** panel adds a car model as another look for one of the game's
-cars. Choose a model file, a name, and the car it should share an entry with. In the car
-select screen, highlight that car and press **P** (or click the gamepad's **left stick** in) to step through the
-original and your cars. The choice is remembered. Driver Studio installs a `dsound.dll` plugin
-for this (the same one as for extra characters) and keeps the files under `custom_cars\`.
+Driver Studio's **Cars in the game** panel replaces one of the game's cars with a model
+(obj, fbx, glb or blend): select the car, press "Replace car with a model...", and choose the
+file. "Restore original car" puts the original back. The command line below does the same.
 
-Extra cars are new, and the stepping between looks has had little testing in the game. If the
-screen misbehaves, remove the car in Driver Studio.
-
-Replacing a car outright works from the command line and has been tested in the game. A custom model takes the looks of one of the game's cars. That
+A custom model takes the looks of one of the game's cars. That
 car's handling, collision, wheel positions and seats stay, and your model is scaled so its
 wheelbase matches.
 

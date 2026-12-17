@@ -7,6 +7,7 @@
 // Characters are listed in extra_characters.ini and picked in the licence screen's driver
 // menu (see licence_menu.cpp).
 
+#include <mutex>
 #include <atomic>
 #include <cstdio>
 
@@ -166,6 +167,8 @@ const std::string& GameFolder()
 
 void Log(const char* format, ...)
 {
+    static std::mutex oneWriterAtATime;
+    std::lock_guard<std::mutex> lock(oneWriterAtATime);
     FILE* file = nullptr;
     if (fopen_s(&file, (GameFolder() + "\\extra_characters.log").c_str(), "a") != 0)
         return;

@@ -11,7 +11,6 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-import extra_cars
 import extra_slots
 import game_install
 import or2_car
@@ -227,30 +226,34 @@ def car_names(settings):
     return sorted(name for name in layouts if not name.endswith("_t"))
 
 
-def add_extra_car(settings, model_path, base_car, name, turn_around, report=lambda message: None):
-    """Builds the model for the base car and its tuned version, and adds it as a variant of that car."""
+def car_status(settings, car):
+    original = game_install.backup_of(or2_car.mesh_path(settings["game_folder"], car))
+    return "Custom model" if original.exists() and not game_install.is_same_file(
+        original, or2_car.mesh_path(settings["game_folder"], car)) else "Original"
+
+
+def replace_car(settings, car, model_path, turn_around, report=lambda message: None):
+    """Builds the model for the car and its tuned version, and installs both over the originals."""
     check_game_closed()
-    name = menu_name(name)
-    if not name:
-        raise StudioError("Give the car a name using letters or numbers.")
     game_folder = settings["game_folder"]
     work = TEMP / "car_build"
     work.mkdir(parents=True, exist_ok=True)
     built = {}
-    for car in (base_car, f"{base_car}_t"):
-        report(f"Building the {car} version...")
-        built[car] = work / f"{car}.sz"
+    for name in (car, f"{car}_t"):
+        report(f"Building the {name} version...")
+        built[name] = work / f"{name}.sz"
         run_blender(settings, "import_car_blender.py",
-                    [game_folder, car, model_path, built[car], *(["--turn-around"] if turn_around else [])])
+                    [game_folder, name, model_path, built[name], *(["--turn-around"] if turn_around else [])])
     check_game_closed()
-    extra_slots.install_plugin(game_folder, PLUGIN)
-    extra_cars.add(game_folder, name, base_car, built[base_car], built[f"{base_car}_t"])
+    for name, file in built.items():
+        game_install.install_file(or2_car.mesh_path(game_folder, name), file)
     shutil.rmtree(work)
 
 
-def remove_extra_car(settings, name):
+def restore_car(settings, car):
     check_game_closed()
-    extra_cars.remove(settings["game_folder"], name)
+    for name in (car, f"{car}_t"):
+        game_install.restore_file(or2_car.mesh_path(settings["game_folder"], name))
 
 
 def restore(settings, slot):
