@@ -114,6 +114,11 @@ Driver Studio's **Cars in the game** panel replaces one of the game's cars with 
 (obj, fbx, glb or blend): select the car, press "Replace car with a model...", and choose the
 file. "Restore original car" puts the original back. The command line below does the same.
 
+**Show or hide the driver in this car** stops the game drawing the driver and the steering wheel in the selected car (and its tuned
+version), for models where they would poke through or float. The plugin switches to emptied copies of the
+drivers (`hidden_drivers\\` in the game folder) while that car is chosen in the car select screen. The
+steering wheel is emptied in the car's own file, and put back when you show the driver again.
+
 A custom model takes the looks of one of the game's cars. That
 car's handling, collision, wheel positions and seats stay, and your model is scaled so its
 wheelbase matches.

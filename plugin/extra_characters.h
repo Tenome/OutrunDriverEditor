@@ -37,5 +37,9 @@ int PickedCharacter();          // index into ExtraCharacters(), or NobodyPicked
 void PickCharacter(int index);
 int ChosenLicenceSlot();
 
+void LoadHiddenDriverCars();
+bool HasHiddenDriverCars();
+bool DriverIsHiddenInChosenCar();   // the car the player confirmed has its driver hidden
+
 void StartExtraCharacters();
 bool InstallLicenceMenu();

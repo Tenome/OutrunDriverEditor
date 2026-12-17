@@ -13,6 +13,7 @@ from pathlib import Path
 
 import extra_slots
 import game_install
+import hidden_drivers
 import or2_car
 
 IS_EXE = getattr(sys, "frozen", False)
@@ -234,8 +235,8 @@ def versions_of_car(settings, car):
 
 
 def car_status(settings, car):
-    mesh = or2_car.mesh_path(settings["game_folder"], car)
-    original = game_install.backup_of(mesh)
+    mesh = hidden_drivers.file_with_steering_wheel(settings["game_folder"], car)
+    original = game_install.backup_of(or2_car.mesh_path(settings["game_folder"], car))
     return "Custom model" if original.exists() and not game_install.is_same_file(original, mesh) else "Original"
 
 
@@ -253,14 +254,43 @@ def replace_car(settings, car, model_path, turn_around, report=lambda message: N
                     [game_folder, name, model_path, built[name], *(["--turn-around"] if turn_around else [])])
     check_game_closed()
     for name, file in built.items():
+        hidden_drivers.put_back_steering_wheel(game_folder, name)
         game_install.install_file(or2_car.mesh_path(game_folder, name), file)
     shutil.rmtree(work)
+    reapply_hidden_driver(settings, car)
 
 
 def restore_car(settings, car):
     check_game_closed()
     for name in versions_of_car(settings, car):
+        hidden_drivers.put_back_steering_wheel(settings["game_folder"], name)
         game_install.restore_file(or2_car.mesh_path(settings["game_folder"], name))
+    reapply_hidden_driver(settings, car)
+
+
+def driver_key(car):
+    """The name the plugin knows a car by: the same for a car and its tuned version."""
+    return car[:-2] if car.endswith("_t") else car
+
+
+def driver_is_hidden(settings, car):
+    return driver_key(car) in hidden_drivers.hidden_cars(settings["game_folder"])
+
+
+def set_driver_hidden(settings, car, hidden):
+    check_game_closed()
+    game_folder = settings["game_folder"]
+    if hidden:
+        extra_slots.install_plugin(game_folder, PLUGIN)
+        hidden_drivers.hide(game_folder, driver_key(car), versions_of_car(settings, car))
+    else:
+        hidden_drivers.show(game_folder, driver_key(car), versions_of_car(settings, car))
+
+
+def reapply_hidden_driver(settings, car):
+    """After a car's file has been replaced or restored, which brings its steering wheel back."""
+    if driver_is_hidden(settings, car):
+        hidden_drivers.hide(settings["game_folder"], driver_key(car), versions_of_car(settings, car))
 
 
 def restore(settings, slot):

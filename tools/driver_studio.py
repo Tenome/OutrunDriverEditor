@@ -141,15 +141,18 @@ class DriverStudio:
     def build_cars(self):
         frame = ttk.LabelFrame(self.right_column, text="Cars in the game", padding=6)
         frame.pack(fill="x", pady=(6, 0))
-        self.car_list = ttk.Treeview(frame, columns=("model",), height=5, selectmode="browse")
+        self.car_list = ttk.Treeview(frame, columns=("model", "driver"), height=5, selectmode="browse")
         self.car_list.heading("#0", text="Car")
         self.car_list.heading("model", text="Now")
-        self.car_list.column("#0", width=130)
-        self.car_list.column("model", width=150)
+        self.car_list.heading("driver", text="Driver")
+        self.car_list.column("#0", width=90)
+        self.car_list.column("model", width=110)
+        self.car_list.column("driver", width=70)
         self.car_list.pack(fill="x")
         self.button(frame, "Replace car with a model (obj, fbx, glb, blend)...", self.replace_car).pack(
             fill="x", pady=(6, 2))
         self.button(frame, "Restore original car", self.restore_car).pack(fill="x", pady=2)
+        self.button(frame, "Show or hide the driver in this car", self.toggle_driver).pack(fill="x", pady=2)
         note = ("The model takes the looks of the selected car; its\n"
                 "handling stay. Wheels, if it has them, must be parts\n"
                 "named tire, tyre or wheel; otherwise the car has\n"
@@ -378,7 +381,8 @@ class DriverStudio:
         self.car_list.delete(*self.car_list.get_children())
         for name in names:
             self.car_list.insert("", "end", iid=name, text=name,
-                                 values=(or2_studio.car_status(self.settings, name),))
+                                 values=(or2_studio.car_status(self.settings, name),
+                                         "Hidden" if or2_studio.driver_is_hidden(self.settings, name) else "Shown"))
 
     def selected_car(self):
         chosen = self.car_list.selection()
@@ -403,6 +407,19 @@ class DriverStudio:
 
         self.run_job("Building...",
                      lambda: or2_studio.replace_car(settings, car, model, turn_around, self.report), replaced)
+
+    def toggle_driver(self):
+        car = self.selected_car()
+        if not car:
+            messagebox.showinfo("Driver Studio", "Select a car first.")
+            return
+        hide = not or2_studio.driver_is_hidden(self.settings, car)
+        try:
+            or2_studio.set_driver_hidden(self.settings, car, hide)
+            self.status.config(text=f"The driver is now {'hidden' if hide else 'shown'} in {car}.")
+        except (or2_studio.StudioError, OSError) as error:
+            messagebox.showerror("Driver Studio", str(error))
+        self.refresh_cars()
 
     def restore_car(self):
         car = self.selected_car()

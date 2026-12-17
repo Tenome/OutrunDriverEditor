@@ -31,6 +31,7 @@ constexpr Driver Drivers[LicenceSlotCount] = {
 std::vector<ExtraCharacter> characters;
 std::atomic<int> picked{ NobodyPicked };
 const char* originalPaths[LicenceSlotCount];
+std::string emptyPaths[LicenceSlotCount];   // the drivers with nothing to draw, for cars that hide them
 
 std::string PickFile()
 {
@@ -122,10 +123,13 @@ void RestorePick()
 void PointDriversAtPickedModel()
 {
     const int index = picked;
+    const bool hideDrivers = DriverIsHiddenInChosenCar();
     for (int i = 0; i < LicenceSlotCount; i++) {
         const bool replaced = index != NobodyPicked && characters[index].base == &Drivers[i] &&
                               ChosenLicenceSlot() == Drivers[i].licenceSlot;
         const char* wanted = replaced ? characters[index].model.c_str() : originalPaths[i];
+        if (hideDrivers && GameFileExists(emptyPaths[i]))
+            wanted = emptyPaths[i].c_str();
         if (*ModelPathEntry(Drivers[i]) != wanted) {
             *ModelPathEntry(Drivers[i]) = wanted;
             Log("%s now loads %s", Drivers[i].name, wanted);
@@ -139,11 +143,14 @@ DWORD WINAPI Run(void*)
         Log("this is not the expected build of the game; nothing changed");
         return 0;
     }
+    for (int i = 0; i < LicenceSlotCount; i++)
+        emptyPaths[i] = std::string("\\hidden_drivers\\") + Drivers[i].name + ".sz";
     LoadCharacters();
-    if (characters.empty())
+    LoadHiddenDriverCars();
+    if (characters.empty() && !HasHiddenDriverCars())
         return 0;
     RestorePick();
-    if (!InstallLicenceMenu()) {
+    if (!characters.empty() && !InstallLicenceMenu()) {
         Log("the licence screen is not the expected one; nothing changed");
         return 0;
     }
