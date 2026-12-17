@@ -151,8 +151,9 @@ class DriverStudio:
             fill="x", pady=(6, 2))
         self.button(frame, "Restore original car", self.restore_car).pack(fill="x", pady=2)
         note = ("The model takes the looks of the selected car; its\n"
-                "handling and wheel positions stay. Wheels must be\n"
-                "separate parts named tire, tyre or wheel.")
+                "handling stay. Wheels, if it has them, must be parts\n"
+                "named tire, tyre or wheel; otherwise the car has\n"
+                "no visible wheels.")
         ttk.Label(frame, text=note, justify="left").pack(anchor="w", pady=(6, 0))
 
     # Selections

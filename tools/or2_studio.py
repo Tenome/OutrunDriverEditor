@@ -86,7 +86,8 @@ def run_blender(settings, script, arguments, blend_file=None):
     with LOG_FILE.open("a", encoding="utf-8") as log:
         log.write(f"\n=== {script} {' '.join(map(str, arguments))}\n{output}")
     if result.returncode:
-        errors = [line for line in output.splitlines() if re.match(r"\w*(Error|Exception):", line)]
+        errors = [line for line in output.splitlines()
+                  if re.match(r"\w*(Error|Exception):", line) and not line.startswith("Error: script failed")]
         raise StudioError(errors[-1] if errors else f"{script} failed; see {LOG_FILE.name}")
     return output
 

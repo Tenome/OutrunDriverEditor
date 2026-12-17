@@ -103,10 +103,10 @@ def bounds(triangles):
 
 
 def split_wheels(triangles):
-    """(side, end) -> triangles, where side is the sign of X and end the sign of Z."""
+    """(side, end) -> triangles, where side is the sign of X and end the sign of Z; None if the model has no wheels."""
     wheel_triangles = [triangle for triangle in triangles if triangle.is_wheel]
     if not wheel_triangles:
-        raise ValueError('no wheels found: put "tire" or "wheel" in their material or object names')
+        return None
     low, high = bounds(wheel_triangles)
     middle = (low + high) / 2
     wheels = {(side, end): [] for side in (-1, 1) for end in (-1, 1)}
@@ -138,6 +138,17 @@ def fit_to_car(wheels, layout):
                      layout.wheel_radius - axle_middle.y * scale,
                      layout.axle_midpoint - axle_middle.z * scale))
     return Fit(scale, offset)
+
+
+def fit_to_donor_body(triangles, donor_positions):
+    """For a model without wheels (whose game wheels are hidden): matches its length, ground and middle to the game car's body."""
+    low, high = bounds(triangles)
+    donor_low = Vector(min(position[axis] for position in donor_positions) for axis in range(3))
+    donor_high = Vector(max(position[axis] for position in donor_positions) for axis in range(3))
+    scale = (donor_high.z - donor_low.z) / (high.z - low.z)
+    middle = (low + high) / 2
+    donor_middle = (donor_low + donor_high) / 2
+    return Fit(scale, Vector((-middle.x * scale, -low.y * scale, donor_middle.z - middle.z * scale)))
 
 
 def place_wheel(triangles, fit, donor_wheel):
@@ -253,13 +264,32 @@ class CarBuilder:
                 self.pictures[slot.texture_index] = material_pixels(material)
             self.fill(index, meshes)
 
+    def donor_body_positions(self):
+        return [vertex.position for submesh in self.package.object_submeshes(self.layout.body)
+                for vertex in submesh.vertices]
+
     def build(self, triangles):
         wheels = split_wheels(triangles)
-        fit = fit_to_car(wheels, self.layout)
+        if wheels:
+            fit = fit_to_car(wheels, self.layout)
+        else:
+            fit = fit_to_donor_body(triangles, self.donor_body_positions())
 
         body = [triangle for triangle in triangles if not triangle.is_wheel]
         self.show([self.layout.body], {self.layout.body: body}, {self.layout.body: fit.place})
 
+        unwanted = [door.object_number for door in self.layout.doors] + self.layout.lamps
+        if wheels:
+            self.show_wheels(wheels, fit)
+        else:
+            unwanted += [wheel.tyre for wheel in self.layout.wheels]    # the model has no wheels to show
+        unwanted += [part for wheel in self.layout.wheels for part in wheel.attachments]
+        for object_index in unwanted:
+            self.fill(object_index, {})
+        self.write_pictures()
+        return fit
+
+    def show_wheels(self, wheels, fit):
         tyre_triangles, tyre_places = {}, {}
         for donor_wheel in self.layout.wheels:
             x, _, z = donor_wheel.position
@@ -267,13 +297,6 @@ class CarBuilder:
             tyre_triangles[donor_wheel.tyre] = wheels[corner]
             tyre_places[donor_wheel.tyre] = place_wheel(wheels[corner], fit, donor_wheel)
         self.show(list(tyre_triangles), tyre_triangles, tyre_places)
-
-        unwanted = [door.object_number for door in self.layout.doors] + self.layout.lamps
-        unwanted += [part for wheel in self.layout.wheels for part in wheel.attachments]
-        for object_index in unwanted:
-            self.fill(object_index, {})
-        self.write_pictures()
-        return fit
 
     def write_pictures(self):
         """Adds the model's pictures, shrinking them until the car fits in the game's memory.

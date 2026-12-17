@@ -130,7 +130,8 @@ python tools\import_car.py dino --restore --game "C:\Games\OutRun2006"
   tuned version is changed too, and both originals are backed up.
 - `--game` and `--blender` can be left out once Driver Studio has saved them.
 - Wheels must be separate geometry with `tire`, `tyre` or `wheel` in their material or object
-  names. The model should face Blender's front view; add `--turn-around` if it does not.
+  names. A model without wheels is scaled to the car's length, and the car gets no wheels.
+  The model should face Blender's front view; add `--turn-around` if it does not.
 - Every face is made two-sided, so models with inconsistent winding show correctly.
 - The body gets one picture for each material. A car has room for a handful.
 - The game gives a car about 1 MB for its pictures and shapes, so large pictures are shrunk
