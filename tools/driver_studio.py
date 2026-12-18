@@ -8,6 +8,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 sys.path.insert(0, str(Path(__file__).parent))
+import car_tab
 import extra_slots
 import or2_studio
 
@@ -38,6 +39,14 @@ class DriverStudio:
         root.title("OutRun 2006 Driver Studio")
         root.resizable(False, False)
         self.build_path_rows()
+        tabs = ttk.Notebook(root)
+        tabs.grid(row=1, column=0, columnspan=3, sticky="nsew")
+        self.drivers_page = ttk.Frame(tabs)
+        tabs.add(self.drivers_page, text="Drivers and cars")
+        cars_page = ttk.Frame(tabs)
+        tabs.add(cars_page, text="Car textures")
+        self.car_textures = car_tab.CarTextureTab(self, cars_page)
+        tabs.bind("<<NotebookTabChanged>>", lambda event: self.car_textures.refresh_car_list())
         self.build_library()
         self.build_preview_and_sliders()
         self.build_slots()
@@ -78,8 +87,8 @@ class DriverStudio:
             self.button(frame, "Browse...", lambda k=key, b=browse: self.choose_path(k, b)).grid(row=row, column=2)
 
     def build_library(self):
-        frame = ttk.LabelFrame(self.root, text="Your models", padding=6)
-        frame.grid(row=1, column=0, sticky="ns", padx=6)
+        frame = ttk.LabelFrame(self.drivers_page, text="Your models", padding=6)
+        frame.grid(row=0, column=0, sticky="ns", padx=6)
         self.library_list = tk.Listbox(frame, width=26, height=22, exportselection=False)
         self.library_list.pack(fill="y", expand=True)
         self.library_list.bind("<<ListboxSelect>>", lambda event: self.select_character())
@@ -88,8 +97,8 @@ class DriverStudio:
         self.button(frame, "Remove from library", self.remove_model).pack(fill="x")
 
     def build_preview_and_sliders(self):
-        frame = ttk.LabelFrame(self.root, text="Line-up: front and side (original driver in orange)", padding=6)
-        frame.grid(row=1, column=1, sticky="n")
+        frame = ttk.LabelFrame(self.drivers_page, text="Line-up: front and side (original driver in orange)", padding=6)
+        frame.grid(row=0, column=1, sticky="n")
         holder = tk.Frame(frame, width=884, height=440, background="#474747")
         holder.grid(row=0, column=0, columnspan=4)
         holder.pack_propagate(False)
@@ -109,8 +118,8 @@ class DriverStudio:
         self.button(frame, "Reset to automatic", self.reset_lineup).grid(row=4, column=3, sticky="w")
 
     def build_slots(self):
-        self.right_column = ttk.Frame(self.root)
-        self.right_column.grid(row=1, column=2, sticky="ns", padx=6)
+        self.right_column = ttk.Frame(self.drivers_page)
+        self.right_column.grid(row=0, column=2, sticky="ns", padx=6)
         frame = ttk.LabelFrame(self.right_column, text="Drivers in the game", padding=6)
         frame.pack(fill="x")
         self.slot_list = ttk.Treeview(frame, columns=("model",), height=6, selectmode="browse")

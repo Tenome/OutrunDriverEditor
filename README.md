@@ -19,7 +19,7 @@ It can also add your models as **new characters** beside the original six.
   coloured by shader nodes (tints, node groups) are baked to pictures with Blender's Cycles when a model is
   added, which takes about a minute for a large model.
 - [Python 3](https://www.python.org/downloads/), only to run from source or use the command
-  line.
+  line. Running from source also needs `pip install pillow numpy` for the car preview.
 
 No game files are included here. Everything is read from your own installation.
 
@@ -148,6 +148,24 @@ python tools\import_car.py dino --restore --game "C:\Games\OutRun2006"
   to fit.
 - Doors and brake lamps of the replaced car are removed. The cockpit view still shows its
   interior, and the menu still shows its name.
+
+## Car textures
+
+The **Car textures** tab shows any of the game's cars (without Blender) and lets you recolour or repaint it.
+
+- Drag the preview to turn the car; the mouse wheel zooms. The buttons snap to front, rear, sides and top.
+- Select a texture in the list to see it with the outlines of every triangle that uses it. Red is the left of
+  the car and cyan the right. When both colours sit on the same spot the game mirrors one side onto the other,
+  so a picture drawn there shows on both sides, reversed. The preview can mark where the texture is used.
+- **Hue, saturation and brightness** recolour the selected texture. **Load picture** replaces it with your own
+  (it is resized; the size menu can make it two or four times bigger). **Save texture + UV guide** writes the
+  texture and the outline picture so you can paint over it in an image editor.
+- **Install textures in the game** writes the changes into the car (the original file is backed up the same way
+  as for car models). Use **Restore original car** on the first tab to undo it.
+- **Export car as OBJ** saves the car as `.obj` with `.mtl` and PNG textures. Wheels, doors and steering wheel
+  are in place.
+- Textures marked *paint* are replaced by the colour you pick in the game, so editing them has no effect there.
+- The game gives a car about 1 MB for pictures, so installing shrinks the largest textures when needed.
 
 ## Editing an original driver
 

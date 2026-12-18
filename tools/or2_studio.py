@@ -15,6 +15,7 @@ import extra_slots
 import game_install
 import hidden_drivers
 import or2_car
+import or2_cartextures
 
 IS_EXE = getattr(sys, "frozen", False)
 # The exe unpacks the Blender scripts to a temporary folder, but keeps your files beside itself
@@ -304,6 +305,21 @@ def restore_car(settings, car):
         hidden_drivers.put_back_steering_wheel(settings["game_folder"], name)
         game_install.restore_file(or2_car.mesh_path(settings["game_folder"], name))
     reapply_hidden_driver(settings, car)
+
+
+def install_car_textures(settings, car, pictures):
+    """Puts the changed textures (number -> RGBA array) into the car. Returns the sizes they ended up with."""
+    check_game_closed()
+    game_folder = settings["game_folder"]
+    hidden_drivers.put_back_steering_wheel(game_folder, car)
+    work = TEMP / "car_textures"
+    work.mkdir(parents=True, exist_ok=True)
+    edited_file = work / f"{car}.sz"
+    sizes = or2_cartextures.write_edited_car(or2_car.mesh_path(game_folder, car), pictures, edited_file)
+    game_install.install_file(or2_car.mesh_path(game_folder, car), edited_file)
+    shutil.rmtree(work)
+    reapply_hidden_driver(settings, car)
+    return sizes
 
 
 def driver_key(car):
