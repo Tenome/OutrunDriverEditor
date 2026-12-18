@@ -72,6 +72,38 @@ def load_car(game_folder, car, mesh_file=None):
     return model
 
 
+RIVAL_BODY_PARTS = (1, 2, 3, 4)        # object numbers in the rival cars' files (object 0 is the shadow)
+RIVAL_FRONT_TYRE, RIVAL_REAR_TYRE = 7, 8
+
+
+def rival_mesh_path(game_folder, car):
+    return Path(game_folder) / "Cars" / f"obj_rc_{car}_pmt.sz"
+
+
+def mesh_files_of_car(game_folder, car):
+    """The game's mesh files that belong to a car: (label, path) for the car you drive and the rival car."""
+    files = [("Player car", or2_car.mesh_path(game_folder, car))]
+    if rival_mesh_path(game_folder, car).exists():
+        files.append(("Rival car", rival_mesh_path(game_folder, car)))
+    return files
+
+
+def load_rival_car(game_folder, car):
+    """The rival car's file: its body parts, with the tyres put where the player car has them.
+
+    The file also holds simpler copies of the car (for distance and damage), which are left out.
+    """
+    mesh_file = rival_mesh_path(game_folder, car)
+    model = CarModel(f"{car} (rival)", PmtPackage(zlib.decompress(mesh_file.read_bytes())))
+    origin = (0.0, 0.0, 0.0)
+    for object_index in RIVAL_BODY_PARTS:
+        add_object(model, "body" if object_index == 1 else f"part {object_index}", object_index, origin)
+    for wheel in or2_car.read_layouts(game_folder)[car].wheels:
+        front = wheel.position[2] < 0
+        add_object(model, "wheel", RIVAL_FRONT_TYRE if front else RIVAL_REAR_TYRE, wheel.position)
+    return model
+
+
 LEFT_COLOUR, RIGHT_COLOUR, MIDDLE_COLOUR = (255, 70, 70, 255), (60, 220, 255, 255), (255, 235, 80, 255)
 UV_VIEW_SIZE = 512
 

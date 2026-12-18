@@ -164,6 +164,21 @@ The **Car textures** tab shows any of the game's cars (without Blender) and lets
   as for car models). Use **Restore original car** on the first tab to undo it.
 - **Export car as OBJ** saves the car as `.obj` with `.mtl` and PNG textures. Wheels, doors and steering wheel
   are in place.
+- If [OutRun2006Tweaks](https://github.com/emoose/OutRun2006Tweaks) has pictures for the car in `textures\load`,
+  the preview shows them (the Tweaks column says "yes"); a checkbox switches back to the car's own textures.
+  Select a texture and use **Use as Tweaks replacement** (or right-click it) to save the picture you made
+  as a file Tweaks loads, **Remove it** to delete that file, or **Open load folder**. This changes no game file.
+  It needs `SceneTextureReplacement = true` in `OutRun2006Tweaks.ini`. Tweaks matches a texture by a hash of
+  its contents, so replacements stop applying to a texture once you install changes to it.
+- The **Variant** box (and its < > buttons) cycles the selected texture through every file it could load: the
+  car's own texture, the files in `textures\load` named for it (also switched-off ones such as `.dds_o`), and the
+  other pictures in the car's folder `textures\load\<car file>\`. The one Tweaks uses now is marked.
+- **Model file** chooses which of the car's mesh files to look at: the player car (`obj_plcar_<car>_pmt`) and the
+  rival car (`obj_rc_<car>_pmt`, shown without its simpler distance and damage copies). Each has its own textures,
+  its own Tweaks folder and its own **Install** and **Restore this file**.
+- **Paint** previews the car in one of the game's 16 paint colours, read from `Common\obj_pc_color_pmt.sz`.
+  Every paint texture gets that colour. **Change this paint colour** picks a new colour for it and saves it
+  as a Tweaks replacement for `obj_pc_color_pmt`.
 - Textures marked *paint* are replaced by the colour you pick in the game, so editing them has no effect there.
 - The game gives a car about 1 MB for pictures, so installing shrinks the largest textures when needed.
 

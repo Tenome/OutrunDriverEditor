@@ -307,19 +307,33 @@ def restore_car(settings, car):
     reapply_hidden_driver(settings, car)
 
 
-def install_car_textures(settings, car, pictures):
-    """Puts the changed textures (number -> RGBA array) into the car. Returns the sizes they ended up with."""
+def install_car_textures(settings, car, pictures, mesh_file=None):
+    """Puts the changed textures (number -> RGBA array) into one of the car's mesh files (the player car's
+    by default). Returns the sizes they ended up with."""
     check_game_closed()
     game_folder = settings["game_folder"]
-    hidden_drivers.put_back_steering_wheel(game_folder, car)
+    mesh_file = mesh_file or or2_car.mesh_path(game_folder, car)
+    is_player_car = mesh_file == or2_car.mesh_path(game_folder, car)
+    if is_player_car:
+        hidden_drivers.put_back_steering_wheel(game_folder, car)
     work = TEMP / "car_textures"
     work.mkdir(parents=True, exist_ok=True)
-    edited_file = work / f"{car}.sz"
-    sizes = or2_cartextures.write_edited_car(or2_car.mesh_path(game_folder, car), pictures, edited_file)
-    game_install.install_file(or2_car.mesh_path(game_folder, car), edited_file)
+    edited_file = work / mesh_file.name
+    sizes = or2_cartextures.write_edited_car(mesh_file, pictures, edited_file)
+    game_install.install_file(mesh_file, edited_file)
     shutil.rmtree(work)
-    reapply_hidden_driver(settings, car)
+    if is_player_car:
+        reapply_hidden_driver(settings, car)
     return sizes
+
+
+def restore_car_file(settings, car, mesh_file):
+    """Puts one mesh file of the car back as the game had it."""
+    check_game_closed()
+    if mesh_file == or2_car.mesh_path(settings["game_folder"], car):
+        restore_car(settings, car)     # also brings back the tuned version, as the Cars panel does
+    else:
+        game_install.restore_file(mesh_file)
 
 
 def driver_key(car):
