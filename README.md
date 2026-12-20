@@ -142,6 +142,10 @@ python tools\import_car.py dino --restore --game "C:\Games\OutRun2006"
   The model should face Blender's front view; add `--turn-around` if it does not.
 - A model more than 15% longer or wider than the game's car is scaled down until it is about the
   same size, and Driver Studio says so. Its wheels stay where the game's wheels are.
+- A model with more materials than the car has room for (6 on the 250 GTO) gets its biggest pictured materials
+  kept and the rest packed into one shared picture. A model with more detail than the game's memory for a car
+  holds is first drawn from the outside only, then thinned out (Blender's Decimate) until it fits. The window
+  tells you when either happened. Detailed models end up with small pictures, so a plain, low-poly model looks best.
 - Every face is made two-sided, so models with inconsistent winding show correctly.
 - The body gets one picture for each material. A car has room for a handful.
 - The game gives a car about 1 MB for its pictures and shapes, so large pictures are shrunk

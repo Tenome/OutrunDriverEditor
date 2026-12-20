@@ -289,14 +289,15 @@ def replace_car(settings, car, model_path, turn_around, report=lambda message: N
                                   *(["--turn-around"] if turn_around else [])])
         except StudioError as error:
             raise explain_unreadable_blend_file(settings, model_path, error) from error
-        size_notes = size_notes or [line for line in output.splitlines() if line.startswith(("SIZE", "SHRUNK"))]
+        notes = [line for line in output.splitlines() if line.startswith(("SIZE", "SHRUNK", "JOINED", "ONESIDED", "REDUCED"))]
+        size_notes = size_notes or list(dict.fromkeys(notes))
     check_game_closed()
     for name, file in built.items():
         hidden_drivers.put_back_steering_wheel(game_folder, name)
         game_install.install_file(or2_car.mesh_path(game_folder, name), file)
     shutil.rmtree(work)
     reapply_hidden_driver(settings, car)
-    return [note.split(" ", 1)[1] for note in size_notes]     # a second note means the model was shrunk
+    return [note.split(" ", 1)[1] for note in size_notes]     # more than the size note means it was shrunk or its materials joined
 
 
 def restore_car(settings, car):
