@@ -16,6 +16,7 @@ import game_install
 import hidden_drivers
 import or2_car
 import or2_cartextures
+import or2_tweakstextures
 
 IS_EXE = getattr(sys, "frozen", False)
 # The exe unpacks the Blender scripts to a temporary folder, but keeps your files beside itself
@@ -280,21 +281,36 @@ def replace_car(settings, car, model_path, turn_around, report=lambda message: N
     work = TEMP / "car_build"
     work.mkdir(parents=True, exist_ok=True)
     built, size_notes = {}, []
+    full_size_folders = {}
+    if settings.get("tweaks_car_textures"):
+        if not (Path(game_folder) / "OutRun2006Tweaks.ini").exists():
+            raise StudioError("OutRun2006Tweaks.ini was not found in the game folder. Install OutRun2006Tweaks "
+                              "or turn off keeping the pictures for Tweaks.")
+        if not or2_tweakstextures.replacement_is_enabled(game_folder):
+            raise StudioError("SceneTextureReplacement is off in OutRun2006Tweaks.ini; turn it on or turn off "
+                              "keeping the pictures for Tweaks.")
     for name in versions_of_car(settings, car):
         report(f"Building the {name} version...")
         built[name] = work / f"{name}.sz"
         try:
             output = run_blender(settings, "import_car_blender.py",
                                  [game_folder, name, model_path, built[name],
-                                  *(["--turn-around"] if turn_around else [])])
+                                  *(["--turn-around"] if turn_around else []),
+                                  *(["--tweaks-pictures-folder", full_size_folders.setdefault(name, work / f"{name}_pictures")]
+                                    if settings.get("tweaks_car_textures") else [])])
         except StudioError as error:
             raise explain_unreadable_blend_file(settings, model_path, error) from error
-        notes = [line for line in output.splitlines() if line.startswith(("SIZE", "SHRUNK", "JOINED", "ONESIDED", "REDUCED"))]
+        notes = [line for line in output.splitlines() if line.startswith(("SIZE", "SHRUNK", "JOINED", "ONESIDED", "REDUCED", "PICTURES"))]
         size_notes = size_notes or list(dict.fromkeys(notes))
     check_game_closed()
     for name, file in built.items():
         hidden_drivers.put_back_steering_wheel(game_folder, name)
         game_install.install_file(or2_car.mesh_path(game_folder, name), file)
+        if name in full_size_folders:
+            or2_tweakstextures.install_generated_pictures(game_folder, or2_car.mesh_path(game_folder, name).stem,
+                                                          full_size_folders[name])
+        else:
+            or2_tweakstextures.remove_generated_pictures(game_folder, or2_car.mesh_path(game_folder, name).stem)
     shutil.rmtree(work)
     reapply_hidden_driver(settings, car)
     return [note.split(" ", 1)[1] for note in size_notes]     # more than the size note means it was shrunk or its materials joined
@@ -305,6 +321,8 @@ def restore_car(settings, car):
     for name in versions_of_car(settings, car):
         hidden_drivers.put_back_steering_wheel(settings["game_folder"], name)
         game_install.restore_file(or2_car.mesh_path(settings["game_folder"], name))
+        or2_tweakstextures.remove_generated_pictures(settings["game_folder"],
+                                                     or2_car.mesh_path(settings["game_folder"], name).stem)
     reapply_hidden_driver(settings, car)
 
 

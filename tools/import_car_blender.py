@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import or2_blender
 import or2_car
 from or2_character import PmtPackage, Submesh, Vertex
+from xxhash32 import xxh32
 from or2_writer import MeshFileWriter, build_dxt1_dds, halve
 
 # The car selection screen unpacks a car's textures and vertices into a block of this size.
@@ -34,6 +35,7 @@ from or2_writer import MeshFileWriter, build_dxt1_dds, halve
 VIDEO_MEMORY_LIMIT = 0xFA000
 LARGEST_BODY_RATIO = 1.15   # how much longer or wider than the game's car a model may be before it is shrunk
 
+PICTURE_SIDE_WHEN_TWEAKS_HOLDS_THEM = 64   # the car's own pictures are this small if Tweaks loads the full-size ones
 SMALLEST_PICTURE_BEFORE_REDUCING = 128   # pictures are halved down to this before the geometry is reduced instead
 GEOMETRY_SAFETY = 0.9                    # aim a little under the limit when reducing the geometry
 MOST_REDUCTIONS = 6
@@ -313,8 +315,10 @@ class TooMuchGeometry(Exception):
 
 
 class CarBuilder:
-    def __init__(self, source_file, layout, one_sided=False):
+    def __init__(self, source_file, layout, one_sided=False, pictures_for_tweaks=False):
         self.layout = layout
+        self.pictures_for_tweaks = pictures_for_tweaks
+        self.full_size_pictures = {}    # texture number -> pixels, if they are kept for Tweaks
         self.one_sided = one_sided      # draw each triangle only from the side its normals face
         self.writer = MeshFileWriter(source_file.read_bytes())
         self.package = PmtPackage(zlib.decompress(source_file.read_bytes()))
@@ -444,6 +448,12 @@ class CarBuilder:
 
         The first to be halved is the one with the most pixels for the surface it covers.
         """
+        if self.pictures_for_tweaks:
+            self.full_size_pictures = dict(self.pictures)
+            for index, pixels in self.pictures.items():
+                while max(pixels.shape[:2]) > PICTURE_SIDE_WHEN_TWEAKS_HOLDS_THEM:
+                    pixels = halve(pixels)
+                self.pictures[index] = pixels
         for texture_index, pixels in self.pictures.items():
             self.writer.replace_texture(texture_index, pixels, build_dxt1_dds)
         self.writer.pack_video()
@@ -485,12 +495,12 @@ def count_triangles():
     return total
 
 
-def build_car_that_fits(game_folder, car, layout, turn_around):
+def build_car_that_fits(game_folder, car, layout, turn_around, pictures_for_tweaks=False):
     """Builds the car, removing triangles from the model until it fits in the game's memory."""
     original_triangles = count_triangles()
     one_sided = False
     for attempt in range(MOST_REDUCTIONS + 1):
-        builder = CarBuilder(or2_car.original_mesh_path(game_folder, car), layout, one_sided)
+        builder = CarBuilder(or2_car.original_mesh_path(game_folder, car), layout, one_sided, pictures_for_tweaks)
         try:
             fit = builder.build(read_triangles(turn_around))
         except TooMuchGeometry as too_much:
@@ -510,6 +520,18 @@ def build_car_that_fits(game_folder, car, layout, turn_around):
         return builder, fit
 
 
+def write_pictures_for_tweaks(builder, folder):
+    """Writes each full-size picture under the name Tweaks looks for: the number, hash and size of the
+    small picture that the car file now holds."""
+    folder.mkdir(parents=True, exist_ok=True)
+    in_the_file = PmtPackage(zlib.decompress(builder.writer.compressed())).textures()
+    for index, pixels in builder.full_size_pictures.items():
+        small = bytes(in_the_file[index])
+        height, width = (int.from_bytes(small[offset:offset + 4], "little") for offset in (12, 16))
+        (folder / f"{index}_{xxh32(small):X}_{width}x{height}.dds").write_bytes(build_dxt1_dds(pixels))
+    print(f"PICTURES The pictures are kept at full size for OutRun2006Tweaks ({len(builder.full_size_pictures)} files)")
+
+
 def main():
     parser = argparse.ArgumentParser(prog="import_car_blender.py")
     parser.add_argument("game_folder", type=Path)
@@ -517,6 +539,8 @@ def main():
     parser.add_argument("model", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--turn-around", action="store_true")
+    parser.add_argument("--tweaks-pictures-folder", type=Path,
+                        help="keep the full-size pictures as OutRun2006Tweaks replacements, written to this folder")
     arguments = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
 
     layouts = or2_car.read_layouts(arguments.game_folder)
@@ -526,7 +550,9 @@ def main():
     load_model(arguments.model.resolve())
     or2_blender.bake_colours([obj for obj in bpy.context.scene.objects if obj.visible_get()], size=512)
     builder, fit = build_car_that_fits(arguments.game_folder, arguments.car, layouts[arguments.car],
-                                       arguments.turn_around)
+                                       arguments.turn_around, bool(arguments.tweaks_pictures_folder))
+    if arguments.tweaks_pictures_folder:
+        write_pictures_for_tweaks(builder, arguments.tweaks_pictures_folder)
     arguments.output.write_bytes(builder.writer.compressed())
     sizes = ", ".join(f"{p.shape[1]}x{p.shape[0]}" for p in builder.pictures.values())  # body first, tyres last
     print(f"EXPORTED {arguments.output} at scale {fit.scale:.3f}, pictures {sizes}, "

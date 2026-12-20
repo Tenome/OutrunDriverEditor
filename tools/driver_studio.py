@@ -162,6 +162,9 @@ class DriverStudio:
             fill="x", pady=(6, 2))
         self.button(frame, "Restore original car", self.restore_car).pack(fill="x", pady=2)
         self.button(frame, "Show or hide the driver in this car", self.toggle_driver).pack(fill="x", pady=2)
+        self.tweaks_pictures = tk.BooleanVar(value=bool(self.settings.get("tweaks_car_textures")))
+        ttk.Checkbutton(frame, text="Let OutRun2006Tweaks load the full-size pictures\n(the car file keeps tiny ones, so it can hold more detail)",
+                        variable=self.tweaks_pictures, command=self.change_tweaks_pictures).pack(anchor="w", pady=(4, 0))
         note = ("The model takes the looks of the selected car; its\n"
                 "handling stay. Wheels, if it has them, must be parts\n"
                 "named tire, tyre or wheel; otherwise the car has\n"
@@ -392,6 +395,10 @@ class DriverStudio:
             self.car_list.insert("", "end", iid=name, text=name,
                                  values=(or2_studio.car_status(self.settings, name),
                                          "Hidden" if or2_studio.driver_is_hidden(self.settings, name) else "Shown"))
+
+    def change_tweaks_pictures(self):
+        self.settings["tweaks_car_textures"] = self.tweaks_pictures.get()
+        or2_studio.save_settings(self.settings)
 
     def selected_car(self):
         chosen = self.car_list.selection()

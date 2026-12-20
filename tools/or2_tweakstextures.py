@@ -7,52 +7,17 @@ DDS bytes. The file can sit in textures\\load\\, or in a folder named after the 
 """
 
 import configparser
+import shutil
 from pathlib import Path
 
 import numpy
 from PIL import Image
 
 from or2_cartextures import has_transparency
+from xxhash32 import xxh32
 from or2_writer import build_dds, build_dxt1_dds
 
 DEFAULT_TEXTURE_FOLDER = "textures"
-MASK = 0xFFFFFFFF
-PRIME_1, PRIME_2, PRIME_3, PRIME_4, PRIME_5 = 2654435761, 2246822519, 3266489917, 668265263, 374761393
-
-
-def rotate_left(value, bits):
-    return ((value << bits) | (value >> (32 - bits))) & MASK
-
-
-def xxh32(data):
-    """The 32-bit xxHash with seed 0, which Tweaks uses to name textures."""
-    length, position = len(data), 0
-    if length >= 16:
-        lanes = [(PRIME_1 + PRIME_2) & MASK, PRIME_2, 0, (-PRIME_1) & MASK]
-        while position <= length - 16:
-            for lane in range(4):
-                word = int.from_bytes(data[position:position + 4], "little")
-                position += 4
-                lanes[lane] = rotate_left((lanes[lane] + word * PRIME_2) & MASK, 13) * PRIME_1 & MASK
-        result = (rotate_left(lanes[0], 1) + rotate_left(lanes[1], 7)
-                  + rotate_left(lanes[2], 12) + rotate_left(lanes[3], 18)) & MASK
-    else:
-        result = PRIME_5
-    result = (result + length) & MASK
-    while position <= length - 4:
-        word = int.from_bytes(data[position:position + 4], "little")
-        result = rotate_left((result + word * PRIME_3) & MASK, 17) * PRIME_4 & MASK
-        position += 4
-    while position < length:
-        result = rotate_left((result + data[position] * PRIME_5) & MASK, 11) * PRIME_1 & MASK
-        position += 1
-    result ^= result >> 15
-    result = result * PRIME_2 & MASK
-    result ^= result >> 13
-    result = result * PRIME_3 & MASK
-    return result ^ (result >> 16)
-
-
 PICTURE_ENDINGS = {".dds", ".png", ".jpg", ".jpeg", ".bmp", ".tga"}
 
 
@@ -141,3 +106,30 @@ def remove_replacement(name):
         if not any(name.mesh_folder.iterdir()):
             name.mesh_folder.rmdir()
     return name.existing_file() is None
+
+
+GENERATED_LIST = "driver_studio_files.txt"     # remembers which files in a mesh's folder this program made
+
+
+def remove_generated_pictures(game_folder, mesh_file_stem):
+    folder = load_folder(game_folder) / mesh_file_stem
+    list_file = folder / GENERATED_LIST
+    if not list_file.exists():
+        return
+    for name in list_file.read_text(encoding="utf-8").split():
+        (folder / name).unlink(missing_ok=True)
+    list_file.unlink()
+    if not any(folder.iterdir()):
+        folder.rmdir()
+
+
+def install_generated_pictures(game_folder, mesh_file_stem, source_folder):
+    """Moves the .dds files made by the car importer into the mesh's Tweaks folder, replacing earlier ones."""
+    remove_generated_pictures(game_folder, mesh_file_stem)
+    folder = load_folder(game_folder) / mesh_file_stem
+    folder.mkdir(parents=True, exist_ok=True)
+    names = []
+    for file in sorted(Path(source_folder).glob("*.dds")):
+        shutil.copyfile(file, folder / file.name)
+        names.append(file.name)
+    (folder / GENERATED_LIST).write_text("\n".join(names), encoding="utf-8")

@@ -146,6 +146,10 @@ python tools\import_car.py dino --restore --game "C:\Games\OutRun2006"
   kept and the rest packed into one shared picture. A model with more detail than the game's memory for a car
   holds is first drawn from the outside only, then thinned out (Blender's Decimate) until it fits. The window
   tells you when either happened. Detailed models end up with small pictures, so a plain, low-poly model looks best.
+- **Let OutRun2006Tweaks load the full-size pictures** (a checkbox in the Cars panel, needs OutRun2006Tweaks with
+  `SceneTextureReplacement` on): the car file keeps 64 px pictures and the real ones are written to
+  `textures\load\<car file>\`, where Tweaks loads them in the game. Restoring the car removes those files.
+  This gives sharp pictures without using the car's 1 MB, though the shape still has to fit.
 - Every face is made two-sided, so models with inconsistent winding show correctly.
 - The body gets one picture for each material. A car has room for a handful.
 - The game gives a car about 1 MB for its pictures and shapes, so large pictures are shrunk
